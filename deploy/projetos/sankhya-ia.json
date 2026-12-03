@@ -1,0 +1,40 @@
+{
+	"dominio_base": "motusaxon.com.br",
+	"backup_ativo": true,
+	"campos": [],
+	"ativo": true,
+	"comissao_padrao": 10,
+	"nome": "Sankhya IA",
+	"slug": "sankhya-ia",
+	"descricao": "Orçamentos com IA no Sankhya: acha os códigos dos produtos e cria a solicitação de compra pendente de liberação. Também conecta o Claude direto às funções (MCP/API).",
+	"repo_url": "git@github.com:Marcelo-Durval/sankhya-ai.git",
+	"repo_ref": "main",
+	"compose_path": "deploy/docker-compose.yml",
+	"servicos": "app",
+	"porta_interna": 8090,
+	"env_fixo": [
+		{ "key": "COMPOSE_PROJECT_NAME", "valor": "{{projeto}}" },
+		{ "key": "SANKHYA_IA_PORT", "valor": "{{porta}}" },
+		{ "key": "SANKHYA_IA_BIND", "valor": "127.0.0.1" },
+		{ "key": "PB_ADMIN_EMAIL", "valor": "{{admin_email}}" },
+		{ "key": "PB_ADMIN_PASSWORD", "valor": "{{admin_senha}}" },
+		{ "key": "TZ", "valor": "America/Sao_Paulo" },
+		{ "key": "PB_TRUSTED_PROXY_HEADER", "valor": "X-Forwarded-For" },
+		{ "key": "APP_ORIGIN", "valor": "https://{{dominio}}" },
+		{ "key": "SANKHYA_MASTER_KEY", "valor": "{{segredo}}" },
+		{ "key": "BACKUP_DIR", "valor": "{{dir_dados}}/backups" }
+	],
+	"pos_email": "",
+	"pos_colecao": "",
+	"pos_config": [
+		{
+			"colecao": "configuracoes",
+			"campos": {
+				"nome_empresa": "{{cliente_empresa}}"
+			}
+		}
+	],
+	"servicos_opcionais": [],
+	"preco_minimo": 0,
+	"preco_sugerido": 0
+}

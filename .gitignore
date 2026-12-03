@@ -1,4 +1,12 @@
-node_modules
-data
-data-demo
+node_modules/
+.svelte-kit/
+frontend/build/
+pb_data/
+backend/pb_data/
 deploy/.env
+deploy/backups/
+backups/
+*.log
+.DS_Store
+/sankhyaia
+/backend/sankhyaia

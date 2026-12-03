@@ -1,0 +1,143 @@
+package sankhya
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func novoTeste(t *testing.T, cfg Config) (*Cliente, *Simulado) {
+	t.Helper()
+	sim := NovoSimulado()
+	if cfg.BaseURL == "" {
+		cfg.BaseURL = "https://gw.teste"
+	}
+	c, err := Novo(cfg, sim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, sim
+}
+
+var oauth = Config{Token: "xt", ClientID: "cid", ClientSecret: "cs", Solicitacao: Padroes{CodTipOper: "500", CodEmp: "1"}}
+
+func TestAutenticacaoOAuthELegado(t *testing.T) {
+	ctx := context.Background()
+	c, sim := novoTeste(t, oauth)
+	if _, err := c.TestarConexao(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a := sim.Chamadas[0]
+	if a.Tipo != "auth" || a.Headers.Get("X-Token") != "xt" || !strings.Contains(a.Corpo, "grant_type=client_credentials") || !strings.Contains(a.Corpo, "client_secret=cs") {
+		t.Fatalf("auth oauth: %+v", a)
+	}
+	leg := Config{Auth: "legado", Token: "t", AppKey: "ak", Usuario: "u", Senha: "s"}
+	c2, sim2 := novoTeste(t, leg)
+	if _, err := c2.TestarConexao(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h := sim2.Chamadas[0].Headers
+	if sim2.Chamadas[0].Tipo != "login" || h.Get("appkey") != "ak" || h.Get("username") != "u" || h.Get("password") != "s" {
+		t.Fatalf("login legado: %+v", sim2.Chamadas[0])
+	}
+}
+
+func TestRenovaLoginEm401(t *testing.T) {
+	ctx := context.Background()
+	c, sim := novoTeste(t, oauth)
+	if _, err := c.TestarConexao(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sim.Falhar401 = true
+	if _, err := c.BuscarProdutos(ctx, "porca", 5, true); err != nil {
+		t.Fatalf("não renovou: %v", err)
+	}
+	auths := 0
+	for _, ch := range sim.Chamadas {
+		if ch.Tipo == "auth" {
+			auths++
+		}
+	}
+	if auths != 2 {
+		t.Fatalf("esperava 2 autenticações, houve %d", auths)
+	}
+}
+
+func TestBuscaUsaParametrosEObjetoUnico(t *testing.T) {
+	ctx := context.Background()
+	c, sim := novoTeste(t, oauth)
+	r, err := c.BuscarProdutos(ctx, "disjuntor 20a' OR 1=1", 10, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ultima := sim.Chamadas[len(sim.Chamadas)-1]
+	if strings.Contains(strings.SplitN(ultima.Corpo, `"parameter"`, 2)[0], "OR 1=1") {
+		t.Fatal("termo concatenado na expressão")
+	}
+	_ = r
+	// 1 registro: o gateway devolve objeto, não lista
+	r, err = c.BuscarProdutos(ctx, "5SL1120-7", 10, true)
+	if err != nil || len(r.Produtos) != 1 || r.Produtos[0]["CODPROD"] != "2003" {
+		t.Fatalf("busca por REFFORN: %v %v", r, err)
+	}
+}
+
+func TestCriarSolicitacaoFicaPendente(t *testing.T) {
+	ctx := context.Background()
+	c, sim := novoTeste(t, oauth)
+	v := 12.5
+	r, err := c.CriarSolicitacao(ctx, Solicitacao{Itens: []ItemSolicitacao{{CodProd: 1001, Quantidade: 100, ValorUnitario: &v}}, Observacao: "orçamento X"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.NUNOTA == "" || r.Situacao != "pendente de liberação" {
+		t.Fatalf("retorno: %+v", r)
+	}
+	var corpo struct {
+		RequestBody struct {
+			Nota struct {
+				Cabecalho map[string]map[string]any `json:"cabecalho"`
+			} `json:"nota"`
+		} `json:"requestBody"`
+	}
+	for _, ch := range sim.Chamadas {
+		if ch.Nome == "CACSP.confirmarNota" || ch.Nome == "CACSP.liberarNota" {
+			t.Fatal("a solicitação foi confirmada/liberada automaticamente")
+		}
+		if ch.Nome == "CACSP.incluirNota" {
+			if ch.Modulo != "mgecom" {
+				t.Fatalf("módulo: %s", ch.Modulo)
+			}
+			_ = json.Unmarshal([]byte(ch.Corpo), &corpo)
+		}
+	}
+	if corpo.RequestBody.Nota.Cabecalho["CODTIPOPER"]["$"] != "500" {
+		t.Fatalf("TOP padrão não aplicada: %v", corpo.RequestBody.Nota.Cabecalho)
+	}
+	// sem TOP configurada: erro claro
+	c2, _ := novoTeste(t, Config{Token: "xt", ClientID: "cid", ClientSecret: "cs"})
+	if _, err := c2.CriarSolicitacao(ctx, Solicitacao{Itens: []ItemSolicitacao{{CodProd: 1001, Quantidade: 1}}}); err == nil {
+		t.Fatal("criou sem TOP")
+	}
+	// produto inexistente: erro do Sankhya repassado
+	if _, err := c.CriarSolicitacao(ctx, Solicitacao{Itens: []ItemSolicitacao{{CodProd: 9999, Quantidade: 1}}}); err == nil || !strings.Contains(err.Error(), "9999") {
+		t.Fatalf("produto inexistente: %v", err)
+	}
+}
+
+func TestServicoForaDaListaEConsultaSQL(t *testing.T) {
+	ctx := context.Background()
+	c, _ := novoTeste(t, oauth)
+	if _, err := c.Servico(ctx, "CACSP.confirmarNota", map[string]any{}); err == nil {
+		t.Fatal("serviço fora da lista permitido")
+	}
+	for _, sql := range []string{"DELETE FROM TGFPRO", "SELECT 1; DROP TABLE X", "update tgfpro set x=1"} {
+		if _, err := c.ConsultarSQL(ctx, sql, 10); err == nil {
+			t.Fatalf("SQL aceito: %s", sql)
+		}
+	}
+	if _, err := c.ConsultarSQL(ctx, "SELECT CODPROD, DESCRPROD FROM TGFPRO", 10); err != nil {
+		t.Fatal(err)
+	}
+}

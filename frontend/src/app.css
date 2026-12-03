@@ -1,0 +1,631 @@
+@import 'tailwindcss';
+
+/*
+ * Tokens de tema (portados do StyleSync/Barbershop2). Os valores abaixo são o
+ * tema padrão (Âmbar, escuro) e servem de fallback antes do JS aplicar a
+ * paleta escolhida — ver src/lib/theme.svelte.ts e src/lib/themes.ts, que
+ * sobrescrevem estas variáveis em <html style="…"> conforme o tema ativo.
+ */
+:root {
+	--bg: #f3f4f6;
+	--surface: #ffffff;
+	--surface-2: #f9fafb;
+	--surface-3: #ffffff;
+	--surface-4: #f3f4f6;
+	--surface-5: #f3f4f6;
+	--border: #e2e5ea;
+	--border-soft: #eef0f3;
+	--text: #111827;
+	--text-muted: #4b5563;
+	--text-dim: #6b7280;
+	--text-faint: #9ca3af;
+	--text-faint-2: #9ca3af;
+	--text-faint-3: #b6bcc6;
+	--divider: #d1d5db;
+	--scrollbar-thumb: #cfd4dc;
+	--scrollbar-thumb-hover: #b4bbc6;
+	--avatar-bg: #dbe7fd;
+	--avatar-text: #1d4ed8;
+	--tooltip-bg: #111827;
+	--muted-soft: rgba(17, 24, 39, 0.05);
+
+	--accent: #1f6feb;
+	--accent-hover: #1a5fd0;
+	--accent-soft: rgba(31, 111, 235, 0.1);
+	--accent-ink: #ffffff;
+	--accent-dim: #4f7fc8;
+
+	--teal: #15803d;
+	--teal-soft: rgba(21, 128, 61, 0.1);
+	--teal-text: #15803d;
+	--teal-ink: #f0fdf4;
+	--teal-dim: #3f8a5a;
+
+	--blue: #1d4ed8;
+	--blue-soft: rgba(29, 78, 216, 0.1);
+
+	--yellow: #b45309;
+	--yellow-soft: rgba(180, 83, 9, 0.1);
+
+	--red: #dc2626;
+	--red-soft: rgba(220, 38, 38, 0.1);
+	--red-ink: #fff7ed;
+	--red-text: #b91c1c;
+	--red-dim: #b4532a;
+
+	--bg-rgb: 243, 244, 246;
+	--text-rgb: 17, 24, 39;
+	--accent-rgb: 31, 111, 235;
+	--teal-rgb: 21, 128, 61;
+	--blue-rgb: 29, 78, 216;
+	--yellow-rgb: 180, 83, 9;
+	--red-rgb: 220, 38, 38;
+
+	--radius-sm: 5px;
+	--radius: 7px;
+	--radius-lg: 9px;
+	--font-heading: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+/* Cores dos gráficos: categóricas validadas (ΔE, contraste, faixa de luminosidade) nos dois modos.
+   Slot 1 azul = receita · slot 2 laranja = custos · slot 3 aqua = lucro (série única). */
+:root {
+	--viz-1: #3987e5;
+	--viz-2: #d95926;
+	--viz-3: #199e70;
+}
+html[data-modo='light'] {
+	--viz-1: #2a78d6;
+	--viz-2: #eb6834;
+	--viz-3: #1baf7a;
+}
+
+/* Cores do tema expostas ao Tailwind: bg-surface, text-fg-muted, border-line, text-accent… */
+@theme inline {
+	--color-bg: var(--bg);
+	--color-surface: var(--surface);
+	--color-surface-2: var(--surface-2);
+	--color-surface-3: var(--surface-3);
+	--color-surface-4: var(--surface-4);
+	--color-surface-5: var(--surface-5);
+	--color-line: var(--border);
+	--color-line-soft: var(--border-soft);
+	--color-fg: var(--text);
+	--color-fg-muted: var(--text-muted);
+	--color-fg-dim: var(--text-dim);
+	--color-fg-faint: var(--text-faint);
+	--color-accent: var(--accent);
+	--color-accent-hover: var(--accent-hover);
+	--color-accent-soft: var(--accent-soft);
+	--color-accent-ink: var(--accent-ink);
+	--color-teal: var(--teal);
+	--color-teal-soft: var(--teal-soft);
+	--color-teal-text: var(--teal-text);
+	--color-blue: var(--blue);
+	--color-blue-soft: var(--blue-soft);
+	--color-yellow: var(--yellow);
+	--color-yellow-soft: var(--yellow-soft);
+	--color-red: var(--red);
+	--color-red-soft: var(--red-soft);
+	--color-red-text: var(--red-text);
+	--font-heading: var(--font-heading);
+	--font-body: var(--font-body);
+	--font-mono: var(--font-mono);
+	/* cantos de ERP: menores que o padrão do Tailwind */
+	--radius-md: 6px;
+	--radius-lg: 7px;
+	--radius-xl: 8px;
+	--radius-2xl: 10px;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	margin: 0;
+	padding: 0;
+	min-height: 100%;
+	/* Rede de segurança: um texto longo sem espaço não pode alargar a página
+	   inteira no celular. Cada estouro específico ainda deve ser corrigido
+	   com break-words/truncate no elemento certo. */
+	overflow-x: hidden;
+}
+
+body {
+	background: var(--bg);
+	color: var(--text);
+	font-family: var(--font-body);
+	font-size: 14px;
+	font-feature-settings: 'cv11', 'ss01';
+	-webkit-font-smoothing: antialiased;
+	transition:
+		background-color 0.2s ease,
+		color 0.2s ease;
+}
+
+/* Em @layer base para que utilitários (text-fg…) e .btn ganhem do estilo de link. */
+@layer base {
+	a {
+		color: var(--accent);
+		text-decoration: none;
+	}
+}
+
+::-webkit-scrollbar {
+	width: 11px;
+	height: 11px;
+}
+::-webkit-scrollbar-thumb {
+	background: var(--scrollbar-thumb);
+	border-radius: 20px;
+	border: 3px solid transparent;
+	background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+	background: var(--scrollbar-thumb-hover);
+	background-clip: content-box;
+}
+
+input,
+select,
+textarea,
+button {
+	font-family: inherit;
+	color: inherit;
+}
+input::placeholder,
+textarea::placeholder {
+	color: var(--text-faint-2);
+}
+
+/* iOS dá zoom em campos com fonte < 16px */
+@media (max-width: 900px) {
+	input,
+	select,
+	textarea {
+		font-size: 16px !important;
+	}
+}
+
+@layer components {
+	/* números e códigos: dígitos de largura fixa, na fonte normal (sem cara de terminal) */
+	.mono {
+		font-variant-numeric: tabular-nums;
+		letter-spacing: 0;
+	}
+	/* monoespaçado de verdade, só para chave de acesso e afins */
+	.code {
+		font-family: var(--font-mono);
+		font-size: 0.92em;
+	}
+	.heading {
+		font-family: var(--font-heading);
+	}
+
+	.card {
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: var(--radius-lg);
+		box-shadow: 0 1px 2px rgba(var(--text-rgb), 0.04);
+	}
+	.card-pad {
+		padding: 14px 16px;
+	}
+
+	.section-title {
+		font-family: var(--font-heading);
+		font-weight: 600;
+		font-size: 14.5px;
+	}
+	/* rótulo pequeno (indicadores, cabeçalhos): fonte normal, sem caixa alta de terminal */
+	.label-caps {
+		font: 500 12px/1.3 var(--font-body);
+		letter-spacing: 0;
+		text-transform: none;
+		color: var(--text-dim);
+	}
+	/* números alinhados em coluna (valores, quantidades) */
+	.num {
+		font-variant-numeric: tabular-nums;
+	}
+
+	/* ---- botões ---- */
+	.btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		border: 1px solid transparent;
+		cursor: pointer;
+		padding: 7px 14px;
+		min-height: 34px;
+		border-radius: var(--radius);
+		font: 600 13px var(--font-body);
+		white-space: nowrap;
+		transition:
+			background 0.15s,
+			border-color 0.15s,
+			color 0.15s,
+			opacity 0.15s;
+		background: var(--accent);
+		color: var(--accent-ink);
+	}
+	.btn:hover:not(:disabled) {
+		background: var(--accent-hover);
+	}
+	.btn:disabled {
+		opacity: 0.55;
+		cursor: not-allowed;
+	}
+	.btn-ghost {
+		background: var(--surface);
+		color: var(--text);
+		border: 1px solid var(--border);
+		box-shadow: 0 1px 1px rgba(var(--text-rgb), 0.04);
+	}
+	.btn-ghost:hover:not(:disabled) {
+		background: var(--surface-2);
+		border-color: rgba(var(--text-rgb), 0.22);
+		color: var(--text);
+	}
+	.btn-danger {
+		background: var(--surface);
+		color: var(--red);
+		border: 1px solid rgba(var(--red-rgb), 0.35);
+	}
+	.btn-danger:hover:not(:disabled) {
+		background: rgba(var(--red-rgb), 0.08);
+	}
+	.btn-sm {
+		padding: 4px 10px;
+		min-height: 28px;
+		font-size: 12.5px;
+		border-radius: var(--radius-sm);
+	}
+	.btn-icon {
+		padding: 6px;
+		min-height: 0;
+		border-radius: var(--radius);
+	}
+
+	/* ---- campos ---- */
+	.input {
+		width: 100%;
+		background: var(--surface-3);
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		padding: 7px 10px;
+		min-height: 34px;
+		font-size: 13.5px;
+		color: var(--text);
+		outline: none;
+		transition:
+			border-color 0.15s,
+			box-shadow 0.15s;
+	}
+	.input:focus {
+		border-color: var(--accent);
+		box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.16);
+	}
+	.input:disabled {
+		background: var(--surface-4);
+		color: var(--text-muted);
+		opacity: 1;
+		cursor: default;
+	}
+	select.input {
+		appearance: none;
+		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+		background-repeat: no-repeat;
+		background-position: right 12px center;
+		padding-right: 34px;
+	}
+	textarea.input {
+		resize: vertical;
+		min-height: 88px;
+		line-height: 1.5;
+	}
+	.field-label {
+		display: block;
+		font: 500 12.5px var(--font-body);
+		color: var(--text-muted);
+		margin-bottom: 4px;
+	}
+	.field-hint {
+		font-size: 11.5px;
+		color: var(--text-dim);
+		margin-top: 5px;
+	}
+
+	/* ---- tabelas ---- */
+	.table {
+		width: 100%;
+		border-collapse: collapse;
+		font-size: 13px;
+		font-variant-numeric: tabular-nums;
+	}
+	.table th {
+		text-align: left;
+		font: 600 12px/1.2 var(--font-body);
+		letter-spacing: 0;
+		text-transform: none;
+		color: var(--text-muted);
+		background: var(--surface-2);
+		padding: 8px 12px;
+		border-bottom: 1px solid var(--border);
+		white-space: nowrap;
+	}
+	.table td {
+		padding: 9px 12px;
+		border-bottom: 1px solid var(--border-soft);
+		vertical-align: middle;
+	}
+	.table tbody tr:last-child td {
+		border-bottom: 0;
+	}
+	.table tbody tr.click {
+		cursor: pointer;
+	}
+	.table tbody tr:hover td {
+		background: rgba(var(--accent-rgb), 0.035);
+	}
+
+	/* ---- diversos ---- */
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 4px 10px;
+		border-radius: var(--radius);
+		font: 500 12.5px var(--font-body);
+		background: var(--surface);
+		border: 1px solid var(--border);
+		color: var(--text-muted);
+		cursor: pointer;
+	}
+	.chip.on {
+		background: var(--accent-soft);
+		border-color: rgba(var(--accent-rgb), 0.45);
+		color: var(--accent);
+		font-weight: 600;
+	}
+	.divider {
+		height: 1px;
+		background: var(--border-soft);
+		margin: 14px 0;
+	}
+	/* abas sublinhadas (visões de uma tela) */
+	.abas {
+		display: flex;
+		flex-wrap: nowrap;
+		overflow-x: auto;
+		scrollbar-width: none;
+		align-items: flex-end;
+		gap: 4px;
+		margin-bottom: 16px;
+		border-bottom: 1px solid var(--border);
+	}
+	.aba {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		margin-bottom: -1px;
+		padding: 8px 12px;
+		border-bottom: 2px solid transparent;
+		font-size: 13.5px;
+		font-weight: 500;
+		color: var(--text-muted);
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	.aba:hover {
+		color: var(--text);
+	}
+	.aba[aria-selected='true'],
+	.aba[aria-current='page'] {
+		border-bottom-color: var(--accent);
+		color: var(--text);
+		font-weight: 600;
+	}
+	.aba .contagem {
+		border-radius: 999px;
+		background: rgba(var(--text-rgb), 0.07);
+		padding: 0 7px;
+		font-size: 11.5px;
+		font-weight: 600;
+		color: var(--text-muted);
+	}
+	/* item de menu suspenso (menu do usuário, "Mais ▾") */
+	.menu-item {
+		display: flex;
+		width: 100%;
+		align-items: center;
+		gap: 9px;
+		padding: 7px 14px;
+		font-size: 13px;
+		color: var(--text);
+		text-align: left;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	.menu-item:hover:not(:disabled) {
+		background: rgba(var(--text-rgb), 0.05);
+	}
+	.menu-item:disabled {
+		opacity: 0.45;
+		cursor: not-allowed;
+	}
+	.menu-item.perigo {
+		color: var(--red);
+	}
+	.menu-sep {
+		margin: 4px 0;
+		border-top: 1px solid var(--border);
+	}
+	.kbd {
+		font: 500 12px var(--font-mono);
+		background: var(--surface-5);
+		border: 1px solid var(--border);
+		border-radius: 7px;
+		padding: 2px 7px;
+	}
+}
+
+@keyframes spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+.spin {
+	animation: spin 0.8s linear infinite;
+}
+
+@media print {
+	body {
+		background: #fff !important;
+		color: #000 !important;
+	}
+}
+
+/* Cor da IA (✦): sempre acompanhada de ícone + rótulo, nunca só a cor. Independe da paleta. */
+:root,
+:root[data-modo='dark'] {
+	--ai: #b79cf0;
+	--ai-soft: rgba(183, 156, 240, 0.14);
+}
+:root[data-modo='light'] {
+	--ai: #7a5bd0;
+	--ai-soft: rgba(122, 91, 208, 0.12);
+}
+
+/* ---- celular (< 640px) ----
+ * .tabela-m: lista vira cartão. m-titulo e m-valor na 1ª linha; m-info (com data-rotulo
+ *   opcional) e m-fim (status, à direita) na 2ª; m-linha ocupa uma linha inteira; m-oculto some.
+ * .tabela-grade: linha editável (itens de cotação, pedido, nota) vira bloco com os campos
+ *   rotulados por data-rotulo; g-cheia ocupa a largura toda; g-acao (lixeira) vai no canto. */
+@media (max-width: 639px) {
+	.tabela-m thead,
+	.tabela-grade thead {
+		display: none;
+	}
+	.tabela-m tbody tr {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		column-gap: 10px;
+		row-gap: 4px;
+		padding: 12px 14px;
+	}
+	.tabela-m tbody tr + tr,
+	.tabela-grade tbody tr + tr {
+		border-top: 1px solid var(--border-soft);
+	}
+	.tabela-m td,
+	.tabela-grade td {
+		display: block;
+		padding: 0 !important;
+		border: 0 !important;
+		min-width: 0;
+	}
+	.tabela-m td.m-titulo {
+		order: 1;
+		flex: 1 1 0;
+		font-weight: 600;
+		font-size: 14px;
+	}
+	.tabela-m td.m-valor {
+		order: 2;
+		margin-left: auto;
+		text-align: right;
+		font-weight: 700;
+		font-size: 14px;
+	}
+	/* quebra fixa entre a 1ª linha (título, valor) e a 2ª (informações, status) */
+	.tabela-m tbody tr::after {
+		content: '';
+		order: 3;
+		flex-basis: 100%;
+		height: 0;
+	}
+	.tabela-m td.m-info {
+		order: 4;
+		font-size: 12.5px;
+		color: var(--text-muted);
+	}
+	.tabela-m td.m-fim {
+		order: 5;
+		margin-left: auto;
+		text-align: right;
+	}
+	.tabela-m td.m-linha {
+		order: 6;
+		flex-basis: 100%;
+		text-align: left;
+		white-space: normal;
+	}
+	.tabela-m td.m-oculto {
+		display: none;
+	}
+	.tabela-m td[data-rotulo]::before {
+		content: attr(data-rotulo) ' ';
+		color: var(--text-dim);
+	}
+
+	.tabela-grade tbody tr {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 10px;
+		align-items: end;
+		padding: 12px;
+		position: relative;
+	}
+	.tabela-grade td:not(.g-total) {
+		text-align: left !important;
+	}
+	.tabela-grade td.g-cheia {
+		grid-column: 1 / -1;
+		min-width: 0 !important;
+	}
+	.tabela-grade td.g-acao {
+		position: absolute;
+		top: 10px;
+		right: 10px;
+	}
+	.tabela-grade tr:has(td.g-acao) td.g-cheia:first-child {
+		padding-right: 48px !important;
+	}
+	.tabela-grade td.g-total {
+		grid-column: 1 / -1;
+		text-align: right;
+		font-size: 15px;
+	}
+	.tabela-grade td[data-rotulo]::before {
+		content: attr(data-rotulo);
+		display: block;
+		margin-bottom: 4px;
+		font: 500 12px/1.2 var(--font-body);
+		color: var(--text-dim);
+		text-align: left;
+	}
+	.tabela-grade td.g-total[data-rotulo]::before {
+		display: inline;
+		margin-right: 8px;
+	}
+}
+
+/* alvos de toque: no celular, botão pequeno e ícone não ficam abaixo de ~40px */
+@media (max-width: 1023px) {
+	.btn-sm {
+		min-height: 38px;
+	}
+	.btn-icon {
+		min-width: 40px;
+		min-height: 40px;
+	}
+}

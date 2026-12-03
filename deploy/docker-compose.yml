@@ -1,37 +1,58 @@
-# Uma instância do Sankhya IA (subida pelo SaaS Hub ou à mão).
-# Contrato do Hub: nada de container_name nem porta fixa; nome, volume e rede
-# derivam de COMPOSE_PROJECT_NAME; a porta do host vem de SANKHYA_IA_PORT.
+# Sankhya IA — uma instância por cliente. O SaaS Hub clona o repositório, gera o .env a partir de
+# deploy/projetos/sankhya-ia.json e roda `docker compose up -d --build` neste arquivo.
 services:
-  sankhya-ia:
+  app:
     build:
       context: ..
-      dockerfile: Dockerfile
+      dockerfile: deploy/Dockerfile
+    container_name: ${COMPOSE_PROJECT_NAME:-sankhya-ia}-app
     restart: unless-stopped
     ports:
-      - '${SANKHYA_IA_BIND:-127.0.0.1}:${SANKHYA_IA_PORT:-8080}:8080'
+      # Loopback por padrão: o Caddy do Hub faz o HTTPS na frente. Publicar em 0.0.0.0 furaria o
+      # proxy (o Docker escreve iptables por baixo do ufw).
+      - "${SANKHYA_IA_BIND:-127.0.0.1}:${SANKHYA_IA_PORT:-8090}:8090"
     environment:
       TZ: ${TZ:-America/Sao_Paulo}
-      APP_ORIGIN: ${APP_ORIGIN:-}
-      APP_MASTER_KEY: ${APP_MASTER_KEY:?defina APP_MASTER_KEY}
+      PB_ADMIN_EMAIL: ${PB_ADMIN_EMAIL:-}
+      PB_ADMIN_PASSWORD: ${PB_ADMIN_PASSWORD:-}
+      # 1º login entregue pelo Hub (vira o admin do app)
       HUB_ADMIN_EMAIL: ${HUB_ADMIN_EMAIL:-}
+      HUB_ADMIN_USERNAME: ${HUB_ADMIN_USERNAME:-}
       HUB_ADMIN_PASSWORD: ${HUB_ADMIN_PASSWORD:-}
-      BRIDGE_API_KEYS: ${BRIDGE_API_KEYS:-}
-      BRIDGE_PERMITIR_SQL: ${BRIDGE_PERMITIR_SQL:-0}
+      HUB_ADMIN_NAME: ${HUB_ADMIN_NAME:-}
+      PB_DIR: /pb/pb_data
+      PB_HTTP: 0.0.0.0:8090
+      PB_PUBLIC_DIR: /pb/pb_public
+      PB_TRUSTED_PROXY_HEADER: ${PB_TRUSTED_PROXY_HEADER:-}
+      APP_ORIGIN: ${APP_ORIGIN:-}
+      # cifra as credenciais do Sankhya e a chave da IA guardadas no banco
+      SANKHYA_MASTER_KEY: ${SANKHYA_MASTER_KEY:-}
+      # opcionais: chave padrão da IA (a tela de Configurações tem prioridade), modelo e esforço
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      IA_MODELO: ${IA_MODELO:-claude-opus-5-5}
-      IA_ESFORCO: ${IA_ESFORCO:-medium}
-      SANKHYA_BASE_URL: ${SANKHYA_BASE_URL:-}
-      SANKHYA_AUTH: ${SANKHYA_AUTH:-}
-      SANKHYA_CAMPOS_REFERENCIA: ${SANKHYA_CAMPOS_REFERENCIA:-}
+      IA_MODELO: ${IA_MODELO:-}
+      IA_ESFORCO: ${IA_ESFORCO:-}
+      # libera a ferramenta consultar_sql (SELECT somente leitura no DbExplorer)
+      SANKHYA_PERMITIR_SQL: ${SANKHYA_PERMITIR_SQL:-}
+      # campos do cadastro de produto lidos/pesquisados (padrão: CODPROD,DESCRPROD,REFERENCIA,REFFORN,MARCA,CODVOL,ATIVO)
       SANKHYA_CAMPOS_PRODUTO: ${SANKHYA_CAMPOS_PRODUTO:-}
+      SANKHYA_CAMPOS_REFERENCIA: ${SANKHYA_CAMPOS_REFERENCIA:-}
     volumes:
-      - dados:/data
+      - app_pb_data:/pb/pb_data
+      # snapshots do backup do PocketBase caem em pb_data/backups; este bind põe a pasta no HOST.
+      - ${BACKUP_DIR:-./backups}:/pb/pb_data/backups
     healthcheck:
-      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:8080/health']
-      interval: 30s
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8090/api/health || exit 1"]
+      interval: 20s
       timeout: 5s
-      retries: 3
-      start_period: 10s
+      retries: 10
+      start_period: 20s
+    networks:
+      - app-net
+
+networks:
+  app-net:
+    name: ${COMPOSE_PROJECT_NAME:-sankhya-ia}-net
 
 volumes:
-  dados:
+  app_pb_data:
+    name: ${COMPOSE_PROJECT_NAME:-sankhya-ia}_pb_data

@@ -1,121 +1,141 @@
 # Sankhya IA
 
-Ponte entre o **ERP Sankhya** (API Gateway) e a **IA**. Você manda um orçamento e ela
-procura os códigos dos produtos no Sankhya e devolve a lista, ou já cria a **solicitação de compra
-preenchida, pendente de liberação** (a liberação continua sendo manual, no Sankhya).
+Aplicação que liga o **ERP Sankhya** à IA. Você envia um orçamento (texto, PDF, foto ou CSV) e:
 
-Projeto do catálogo do SaaS Hub (molde em `deploy/projetos/sankhya-ia.json` do repositório `saas-hub`). Um container só, sem banco
-externo: os dados ficam no volume `dados`.
+- **Modo buscar**: a IA procura cada item no cadastro de produtos do Sankhya e devolve os códigos
+  (CODPROD), com a confiança de cada correspondência e as alternativas;
+- **Modo criar**: além disso, lança a **solicitação de compra** (nota pela TOP configurada) com os
+  itens certos e a deixa **pendente de liberação**. A liberação é sempre feita por uma pessoa no
+  Sankhya: a aplicação nunca confirma nem libera notas (`CACSP.confirmarNota` fica bloqueado).
 
-## Três formas de usar
+Isso funciona de duas formas:
 
-| Forma                     | Para quê                                                                                                                                                                                                             |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Painel**                | _Orçamento com IA_: cole o texto ou anexe PDF/imagem/CSV, escolha "só encontrar os códigos" ou "encontrar e criar a solicitação". Também tem busca direta de produtos.                                               |
-| **Conector MCP (Claude)** | O Claude (claude.ai, Claude Desktop, Claude Code) se conecta à ferramenta e usa as funções dela direto na conversa: "ache os códigos deste orçamento", "crie a solicitação". Não usa a chave da Anthropic do painel. |
-| **API REST**              | Outros sistemas e automações chamam as mesmas funções com `Authorization: Bearer <chave>`.                                                                                                                           |
+1. **IA da própria aplicação**: a tela "Orçamentos com IA" usa o Claude pela API da Anthropic.
+2. **O Claude conectado direto nas funções**: em "Conectar ao Claude" você gera uma chave e liga o
+   Claude (conector MCP no app/web, ou Claude Code) ou qualquer ferramenta (API REST) nas mesmas
+   funções: buscar produtos, buscar parceiros, consultar nota, criar solicitação.
 
-O painel e a API REST usam o Claude pela **API da Anthropic** (a chave é cadastrada em Configurações).
-O conector MCP funciona ao contrário: o Claude que você já usa chama esta ferramenta. As chaves de
-acesso são criadas em **Conectar ao Claude / API** (cada chave aparece uma vez e pode ser revogada).
+Segue o padrão do **Motus ERP** e sobe pelo **SaaS Hub** (ver [`deploy/HUB.md`](deploy/HUB.md)).
 
-### Funções (iguais nas três formas)
+## Arquitetura
 
-| Função                     | O que faz                                                                                                  |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `buscar_produtos`          | Por descrição (todas as palavras), CODPROD ou referência/código do fornecedor (`REFERENCIA`, `REFFORN`).   |
-| `obter_produto`            | Lê um produto pelo CODPROD.                                                                                |
-| `buscar_parceiros`         | Fornecedor/cliente por nome, razão social, CNPJ/CPF ou CODPARC.                                            |
-| `criar_solicitacao_compra` | `CACSP.incluirNota` com a TOP configurada. **Nunca confirma**: a nota fica pendente para liberação manual. |
-| `consultar_nota`           | Status de uma nota pelo NUNOTA.                                                                            |
-| `consultar_sql`            | `SELECT` somente leitura via DbExplorer. **Desligada por padrão** (`BRIDGE_PERMITIR_SQL=1` liga).          |
+| Parte | Tecnologia |
+|---|---|
+| Backend | Go + PocketBase v0.38 como biblioteca (um único binário `sankhyaia`), migrations em Go |
+| Login | coleção `users` do PocketBase, entrada por **e-mail ou usuário**, papéis `admin`, `operador`, `leitor` |
+| Frontend | SvelteKit (SPA, adapter-static) + Tailwind v4, com o design system do Hub/Motus (temas, tour, PWA) |
+| IA | Claude (anthropic-sdk-go), loop de ferramentas manual, modelo e esforço configuráveis |
+| Sankhya | API Gateway: OAuth 2.0 (`/authenticate`, X-Token) ou login legado (`/login`); `CRUDServiceProvider.loadRecords`, `CACSP.incluirNota`, `DbExplorerSP.executeQuery` |
+| Deploy | `deploy/Dockerfile` multi-stage + `docker-compose.yml` no contrato do SaaS Hub |
 
-**Trava de segurança:** o cliente Sankhya só chama `CRUDServiceProvider.loadRecords`,
-`DbExplorerSP.executeQuery` e `CACSP.incluirNota`. `CACSP.confirmarNota` (e qualquer outro serviço)
-é bloqueado no código, venha o pedido do painel, da API, do MCP ou da IA. Toda criação de solicitação
-fica registrada no **Histórico** (quem, quando, itens, NUNOTA).
-
-## Subir pelo SaaS Hub
-
-1. No `saas-hub`, cadastre o projeto: `node scripts/seed_projetos.mjs sankhya-ia` (ou crie pelo
-   editor: **Projetos → Novo → Repositório Git** com `git@github.com:Marcelo-Durval/sankhya-ai.git`,
-   branch `main`, compose `deploy/docker-compose.yml`, serviço `sankhya-ia`, porta interna `8080`).
-   Clique em **Gerar chave** e cadastre a chave pública como _deploy key_ (somente leitura) deste
-   repositório no GitHub.
-2. Venda/crie a instância normalmente. O Hub gera a porta, o domínio, o `APP_MASTER_KEY={{segredo}}`
-   e o login inicial (`HUB_ADMIN_EMAIL`/`HUB_ADMIN_PASSWORD`, entregue ao cliente).
-3. A instância **nasce em modo simulado** (catálogo de exemplo, nada é gravado no ERP). O cliente
-   entra no painel e, em **Configurações**:
-   - **Conexão com o Sankhya**: URL do gateway (padrão `https://api.sankhya.com.br`), tipo de
-     autenticação e credenciais do Portal do Desenvolvedor Sankhya:
-     - _OAuth_: X-Token (token do gateway) + `client_id` + `client_secret`;
-     - _Legado_: token + AppKey + usuário + senha do Sankhya (um usuário de integração, com
-       permissão só no que for preciso).
-   - **Padrões da solicitação**: a **TOP** (obrigatória) e, se quiser, empresa, parceiro, tipo de
-     negociação, centro de resultado, natureza, comprador e local.
-   - **Testar conexão** e, para o modo IA do painel, a **chave da API da Anthropic**.
-4. Em **Conectar ao Claude / API**, gere uma chave e siga as instruções da tela.
-
-Backup: o Hub faz por volumes (a instância não tem PocketBase); o volume guarda configurações
-(segredos cifrados com `APP_MASTER_KEY`), chaves (só o hash) e o histórico.
-
-> **Não troque `APP_MASTER_KEY`** depois de configurar: as credenciais salvas ficam ilegíveis e
-> precisam ser recadastradas.
-
-## Rodar localmente
-
-```bash
-npm ci
-npm run demo     # http://localhost:8080 — login demo@local / demo-senha-123, modo simulado
-npm test
+```
+backend/
+  main.go                 binário: PocketBase + SPA + rotas
+  bootstrap/              1º admin a partir de HUB_ADMIN_*
+  migrations/             users (username/papel/ativo), configuracoes, orcamentos, chaves_api, auditoria
+  internal/sankhya/       cliente do API Gateway + gateway SIMULADO (mesmos formatos)
+  internal/ferramentas/   as funções (uma definição para tela, API, MCP e IA)
+  internal/servico/       permissões por papel + auditoria das escritas
+  internal/ia/            modo IA (Claude)
+  internal/mcp/           servidor MCP (Streamable HTTP, JSON-RPC sem estado)
+  internal/rotas/         /api/sankhya/* e /mcp
+  internal/chaves/        chaves de API (só o hash fica no banco)
+  internal/cripto/        AES-256-GCM das credenciais (SANKHYA_MASTER_KEY)
+frontend/                 SvelteKit
+deploy/                   Dockerfile, entrypoint, compose, .env.example, HUB.md, projetos/sankhya-ia.json
+scripts/smoke.sh          teste de ponta a ponta do binário
 ```
 
-Ou com Docker: `cp deploy/.env.example deploy/.env`, ajuste e
-`docker compose -f deploy/docker-compose.yml up -d --build`.
+## Modo simulado
+
+Sem credenciais completas do Sankhya, a instância usa um **gateway simulado** (catálogo de exemplo
+com 12 produtos), que responde nos mesmos formatos da API real. Dá para treinar o fluxo inteiro
+antes de ligar no Sankhya; a barra superior mostra "Modo simulado" até as credenciais serem
+cadastradas em **Configurações → Conexão Sankhya**.
+
+## Papéis
+
+| Papel | Pode |
+|---|---|
+| `admin` | tudo: configurações, equipe, chaves de API, histórico |
+| `operador` | processar orçamentos nos dois modos e criar solicitações |
+| `leitor` | só consultar (modo buscar, busca de produtos) |
+
+Chaves de API têm papel `operador` ou `leitor`. Toda criação no Sankhya entra no **Histórico**
+(coleção `auditoria`), com quem fez e por qual caminho (tela, IA, MCP ou API).
+
+## API
+
+Autenticação: token de usuário do PocketBase **ou** `Authorization: Bearer sk_sankhya_…`
+(também `X-Api-Key`).
+
+| Método e rota | O que faz |
+|---|---|
+| `GET /api/sankhya/status` | ambiente, conexão (sem segredos), IA, endereços |
+| `POST /api/sankhya/config` | admin: conexão, segredos (`""` mantém, `null` apaga), padrões da solicitação, IA |
+| `POST /api/sankhya/testar` | admin: testa a conexão lendo produtos |
+| `GET /api/sankhya/ferramentas` | lista as funções disponíveis para quem chama |
+| `POST /api/sankhya/ferramentas/{nome}` | executa uma função (corpo = argumentos JSON) |
+| `POST /api/sankhya/orcamentos` | processa um orçamento (multipart `texto`, `arquivo`, `modo`, `instrucoes`, ou JSON com `arquivo.base64`); `?aguardar=1` espera o resultado |
+| `POST /api/sankhya/chaves` | admin: cria uma chave (o valor aparece só na resposta) |
+| `POST /mcp` · `POST /mcp/k/{chave}` | servidor MCP (a segunda forma é para conectores que não mandam cabeçalho) |
+
+Funções: `buscar_produtos`, `obter_produto`, `buscar_parceiros`, `criar_solicitacao_compra`,
+`consultar_nota` e, com `SANKHYA_PERMITIR_SQL=1`, `consultar_sql` (só SELECT).
+
+```bash
+curl -X POST https://sankhya.exemplo.com/api/sankhya/ferramentas/buscar_produtos \
+  -H "Authorization: Bearer sk_sankhya_..." -H "Content-Type: application/json" \
+  -d '{"termo":"parafuso m8"}'
+```
+
+```bash
+claude mcp add --transport http sankhya https://sankhya.exemplo.com/mcp \
+  --header "Authorization: Bearer sk_sankhya_..."
+```
+
+## Desenvolvimento
+
+Requisitos: Go 1.25 e Node 22.
+
+```bash
+cd frontend && npm ci && npm run build
+```
+
+```bash
+cd backend && SANKHYA_MASTER_KEY=dev HUB_ADMIN_USERNAME=admin HUB_ADMIN_PASSWORD=SenhaForte123 \
+  go run . serve --publicDir ../frontend/build
+```
+
+Entre em http://127.0.0.1:8090 com `admin` / `SenhaForte123`. Para o frontend com recarga
+automática, rode `npm run dev` em `frontend/` com `VITE_POCKETBASE_URL=http://127.0.0.1:8090`.
+
+Testes:
+
+```bash
+cd backend && go vet ./... && go test ./...
+```
+
+```bash
+cd frontend && npm run lint && npm run check
+```
+
+```bash
+scripts/smoke.sh ./sankhyaia frontend/build
+```
+
+O CI (`.github/workflows/ci.yml`) roda backend, frontend, smoke e o build da imagem Docker.
 
 ## Variáveis de ambiente
 
-| Variável                                 | Padrão                       | Uso                                                                          |
-| ---------------------------------------- | ---------------------------- | ---------------------------------------------------------------------------- |
-| `APP_MASTER_KEY`                         | —                            | Obrigatória (mín. 16). Cifra os segredos gravados. No Hub: `{{segredo}}`.    |
-| `HUB_ADMIN_EMAIL` / `HUB_ADMIN_PASSWORD` | —                            | Login do painel (a senha trocada na tela passa a valer no lugar desta).      |
-| `APP_ORIGIN`                             | —                            | URL pública (mostrada nas instruções do MCP/API; cookie `Secure` com https). |
-| `BRIDGE_API_KEYS`                        | —                            | Chaves de API extras, separadas por vírgula (além das criadas na tela).      |
-| `BRIDGE_PERMITIR_SQL`                    | `0`                          | Liga `consultar_sql`.                                                        |
-| `ANTHROPIC_API_KEY`                      | —                            | Alternativa a cadastrar a chave na tela.                                     |
-| `IA_MODELO` / `IA_ESFORCO`               | `claude-opus-5-5` / `medium` | Modelo e nível de esforço do modo IA.                                        |
-| `SANKHYA_BASE_URL`, `SANKHYA_AUTH`, …    | —                            | Valores iniciais da conexão (o que for salvo na tela tem prioridade).        |
+Ver [`deploy/.env.example`](deploy/.env.example). As principais:
 
-## API REST
-
-Autenticação: `Authorization: Bearer <chave>` (ou `X-Api-Key`).
-
-- `GET /api/ferramentas` — lista as funções e os parâmetros (JSON Schema).
-- `POST /api/ferramentas/<nome>` — executa; corpo = argumentos. Resposta `{ ok, modo, resultado }`.
-- `POST /api/ia/orcamento` — `{ modo: "buscar"|"criar", texto?, arquivo?: { nome, tipo, base64 }, instrucoes? }`.
-  Resposta: `resposta` (resumo), `itens` (tabela com CODPROD e confiança `alta`/`media`/`baixa`/`nao_encontrado`)
-  e `solicitacoes` (NUNOTAs criados).
-- `POST /mcp` — endpoint MCP (Streamable HTTP, JSON-RPC). Para clientes que não deixam configurar
-  cabeçalho: `POST /mcp/k/<chave>` (trate essa URL como senha).
-
-## Como a IA trabalha
-
-O modo IA usa o Claude (`claude-opus-5-5`) com as mesmas funções acima (no modo "só encontrar",
-a função de criar nem é oferecida). Ela lista os itens do orçamento, busca cada um (referência
-impressa primeiro, depois o núcleo da descrição, depois variações e abreviações de cadastro), nunca
-inventa CODPROD e marca a confiança de cada item. No modo "criar" entram na solicitação só os itens
-de confiança alta, com quantidade, unidade do cadastro e preço do orçamento; os demais voltam
-listados para você decidir. Recusas de segurança do modelo são reexecutadas automaticamente em outro
-modelo (`fallbacks: "default"`).
-
-## Pontos a validar na sua implantação
-
-- **Endpoints de autenticação.** Implementados no formato conhecido do Gateway (`POST /authenticate`
-  com `X-Token` + `client_credentials`; legado `POST /login`). Confira no Portal do Desenvolvedor
-  da sua conta: se o caminho for outro, ele é configurável (campo _Caminho da autenticação_ em Configurações).
-- **TOP da solicitação de compra.** Use uma TOP que gere a nota **sem confirmar automaticamente**
-  e que exija liberação, conforme o seu fluxo de compras.
-- **Campos de produto.** A busca usa `DESCRPROD`, `REFERENCIA` e `REFFORN` da entidade `Produto`.
-  Se a empresa usa outros campos (ex.: um campo adicional `AD_...`), defina
-  `SANKHYA_CAMPOS_REFERENCIA` (onde procurar códigos impressos) e `SANKHYA_CAMPOS_PRODUTO`
-  (o que devolver), separados por vírgula, no `env_fixo` do projeto no Hub.
+| Variável | Para quê |
+|---|---|
+| `SANKHYA_MASTER_KEY` | cifra as credenciais do Sankhya e a chave da IA (o Hub passa `{{segredo}}`; sem ela o entrypoint gera uma no volume) |
+| `PB_ADMIN_EMAIL` / `PB_ADMIN_PASSWORD` | superuser do PocketBase (painel `/_/` e backup) |
+| `HUB_ADMIN_*` | 1º usuário do app (vira admin) |
+| `APP_ORIGIN` | endereço público (monta as URLs do MCP/API na tela) |
+| `ANTHROPIC_API_KEY`, `IA_MODELO`, `IA_ESFORCO` | padrões da IA (a tela tem prioridade) |
+| `SANKHYA_PERMITIR_SQL` | `1` libera `consultar_sql` |
+| `SANKHYA_CAMPOS_PRODUTO`, `SANKHYA_CAMPOS_REFERENCIA` | campos do cadastro de produto lidos e pesquisados (ex.: campos `AD_*`) |

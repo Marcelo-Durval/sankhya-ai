@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="pt-BR">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Sankhya IA</title>
+		<style>
+			:root {
+				--bg: #f5f6f8;
+				--card: #fff;
+				--txt: #1d2433;
+				--sub: #5b6476;
+				--borda: #dfe3ea;
+				--pri: #0f6cbd;
+				--pri2: #0b579a;
+				--ok: #1a7f37;
+				--warn: #9a6700;
+				--err: #c62828;
+				--rad: 10px;
+			}
+			@media (prefers-color-scheme: dark) {
+				:root {
+					--bg: #12151b;
+					--card: #1b1f27;
+					--txt: #e7eaf0;
+					--sub: #9aa3b5;
+					--borda: #2c3240;
+					--pri: #4ba3f5;
+					--pri2: #2f8de4;
+					--ok: #4ac26b;
+					--warn: #d4a72c;
+					--err: #f47067;
+				}
+			}
+			* {
+				box-sizing: border-box;
+			}
+			body {
+				margin: 0;
+				font:
+					15px/1.5 system-ui,
+					-apple-system,
+					'Segoe UI',
+					Roboto,
+					sans-serif;
+				background: var(--bg);
+				color: var(--txt);
+			}
+			header {
+				display: flex;
+				align-items: center;
+				gap: 12px;
+				padding: 12px 20px;
+				background: var(--card);
+				border-bottom: 1px solid var(--borda);
+				flex-wrap: wrap;
+			}
+			header h1 {
+				font-size: 18px;
+				margin: 0;
+			}
+			header .sp {
+				flex: 1;
+			}
+			.selo {
+				font-size: 12px;
+				padding: 2px 10px;
+				border-radius: 99px;
+				border: 1px solid var(--borda);
+				color: var(--sub);
+			}
+			.selo.simulado {
+				color: var(--warn);
+				border-color: var(--warn);
+			}
+			.selo.sankhya {
+				color: var(--ok);
+				border-color: var(--ok);
+			}
+			nav {
+				display: flex;
+				gap: 4px;
+				padding: 8px 20px;
+				overflow-x: auto;
+				background: var(--card);
+				border-bottom: 1px solid var(--borda);
+			}
+			nav button {
+				background: none;
+				border: 0;
+				padding: 8px 14px;
+				border-radius: 8px;
+				color: var(--sub);
+				cursor: pointer;
+				font: inherit;
+				white-space: nowrap;
+			}
+			nav button.ativo {
+				background: var(--bg);
+				color: var(--txt);
+				font-weight: 600;
+			}
+			main {
+				max-width: 1100px;
+				margin: 0 auto;
+				padding: 20px;
+			}
+			.card {
+				background: var(--card);
+				border: 1px solid var(--borda);
+				border-radius: var(--rad);
+				padding: 18px;
+				margin-bottom: 16px;
+			}
+			.card h2 {
+				font-size: 16px;
+				margin: 0 0 4px;
+			}
+			.card p.sub {
+				color: var(--sub);
+				margin: 0 0 14px;
+				font-size: 14px;
+			}
+			label {
+				display: block;
+				font-size: 13px;
+				color: var(--sub);
+				margin: 10px 0 4px;
+			}
+			input,
+			select,
+			textarea {
+				width: 100%;
+				padding: 9px 11px;
+				border: 1px solid var(--borda);
+				border-radius: 8px;
+				background: var(--bg);
+				color: var(--txt);
+				font: inherit;
+			}
+			textarea {
+				min-height: 170px;
+				resize: vertical;
+				font-family: ui-monospace, Menlo, Consolas, monospace;
+				font-size: 13px;
+			}
+			.grid {
+				display: grid;
+				grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+				gap: 0 14px;
+			}
+			.btn {
+				display: inline-flex;
+				align-items: center;
+				gap: 6px;
+				padding: 9px 16px;
+				border-radius: 8px;
+				border: 1px solid var(--borda);
+				background: var(--card);
+				color: var(--txt);
+				cursor: pointer;
+				font: inherit;
+			}
+			.btn.pri {
+				background: var(--pri);
+				border-color: var(--pri);
+				color: #fff;
+			}
+			.btn.pri:hover {
+				background: var(--pri2);
+			}
+			.btn.perigo {
+				color: var(--err);
+			}
+			.btn:disabled {
+				opacity: 0.55;
+				cursor: wait;
+			}
+			.linha {
+				display: flex;
+				gap: 10px;
+				align-items: center;
+				flex-wrap: wrap;
+				margin-top: 14px;
+			}
+			.radio {
+				display: flex;
+				gap: 16px;
+				flex-wrap: wrap;
+				margin-top: 10px;
+			}
+			.radio label {
+				display: flex;
+				gap: 6px;
+				align-items: center;
+				margin: 0;
+				color: var(--txt);
+				font-size: 14px;
+			}
+			.radio input {
+				width: auto;
+			}
+			table {
+				width: 100%;
+				border-collapse: collapse;
+				font-size: 14px;
+			}
+			th,
+			td {
+				text-align: left;
+				padding: 8px;
+				border-bottom: 1px solid var(--borda);
+				vertical-align: top;
+			}
+			th {
+				color: var(--sub);
+				font-weight: 600;
+				font-size: 12px;
+				text-transform: uppercase;
+			}
+			.tab-wrap {
+				overflow-x: auto;
+			}
+			.conf {
+				font-size: 12px;
+				padding: 2px 8px;
+				border-radius: 99px;
+				white-space: nowrap;
+			}
+			.conf.alta {
+				background: #1a7f3722;
+				color: var(--ok);
+			}
+			.conf.media {
+				background: #9a670022;
+				color: var(--warn);
+			}
+			.conf.baixa,
+			.conf.nao_encontrado {
+				background: #c6282822;
+				color: var(--err);
+			}
+			.msg {
+				padding: 10px 14px;
+				border-radius: 8px;
+				margin-top: 12px;
+				font-size: 14px;
+				white-space: pre-wrap;
+			}
+			.msg.ok {
+				background: #1a7f3718;
+				color: var(--ok);
+			}
+			.msg.err {
+				background: #c6282818;
+				color: var(--err);
+			}
+			.msg.info {
+				background: #0f6cbd14;
+				color: var(--pri);
+			}
+			.resposta {
+				white-space: pre-wrap;
+				background: var(--bg);
+				border-radius: 8px;
+				padding: 12px;
+				font-size: 14px;
+			}
+			code,
+			.mono {
+				font-family: ui-monospace, Menlo, Consolas, monospace;
+				font-size: 13px;
+			}
+			pre {
+				background: var(--bg);
+				padding: 12px;
+				border-radius: 8px;
+				overflow-x: auto;
+				font-size: 12.5px;
+			}
+			.oculto {
+				display: none !important;
+			}
+			#login {
+				max-width: 380px;
+				margin: 12vh auto;
+			}
+			.small {
+				font-size: 12.5px;
+				color: var(--sub);
+			}
+		</style>
+	</head>
+	<body>
+		<section id="login" class="card oculto">
+			<h2>Sankhya IA</h2>
+			<p class="sub">Entre com o acesso recebido.</p>
+			<form id="f-login">
+				<label for="l-email">E-mail</label
+				><input id="l-email" type="email" autocomplete="username" required />
+				<label for="l-senha">Senha</label
+				><input id="l-senha" type="password" autocomplete="current-password" required />
+				<div class="linha"><button class="btn pri" type="submit">Entrar</button></div>
+				<div id="l-msg"></div>
+			</form>
+		</section>
+
+		<div id="app" class="oculto">
+			<header>
+				<h1>Sankhya IA</h1>
+				<span id="selo-modo" class="selo">…</span>
+				<span class="sp"></span>
+				<button class="btn" id="b-sair" type="button">Sair</button>
+			</header>
+			<nav>
+				<button data-aba="orcamento" class="ativo">Orçamento com IA</button>
+				<button data-aba="busca">Buscar produtos</button>
+				<button data-aba="conectar">Conectar ao Claude / API</button>
+				<button data-aba="config">Configurações</button>
+				<button data-aba="historico">Histórico</button>
+			</nav>
+			<main>
+				<div id="aviso-simulado" class="msg info oculto">
+					Modo simulado: ainda não há credenciais do Sankhya. As buscas usam um catálogo de exemplo
+					e nada é gravado no ERP. Configure em <b>Configurações</b>.
+				</div>
+
+				<section data-painel="orcamento">
+					<div class="card">
+						<h2>Enviar orçamento</h2>
+						<p class="sub">
+							Cole o texto ou anexe o arquivo (PDF, imagem, CSV). A IA procura cada item no Sankhya
+							e devolve os códigos — ou já monta a solicitação de compra, que fica pendente para
+							você liberar no Sankhya.
+						</p>
+						<label for="o-arquivo">Arquivo (opcional)</label
+						><input
+							id="o-arquivo"
+							type="file"
+							accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.csv,.txt,.tsv"
+						/>
+						<label for="o-texto">Texto do orçamento</label
+						><textarea
+							id="o-texto"
+							placeholder="Ex.:&#10;10 un Parafuso sextavado zincado M8x30&#10;2 rolos cabo flexível 2,5mm azul&#10;1 cx luva nitrílica M"
+						></textarea>
+						<label for="o-instr">Instruções extras (opcional)</label
+						><input
+							id="o-instr"
+							placeholder="Ex.: fornecedor Distribuidora Alfa; centro de resultado 101"
+						/>
+						<div class="radio">
+							<label
+								><input type="radio" name="o-modo" value="buscar" checked /> Só encontrar os
+								códigos</label
+							>
+							<label
+								><input type="radio" name="o-modo" value="criar" /> Encontrar e criar a solicitação
+								(pendente de liberação)</label
+							>
+						</div>
+						<div class="linha">
+							<button class="btn pri" id="b-orc" type="button">Processar</button
+							><span id="o-status" class="small"></span>
+						</div>
+						<div id="o-msg"></div>
+					</div>
+					<div id="o-resultado" class="card oculto">
+						<h2>Resultado</h2>
+						<div id="o-solic"></div>
+						<div class="tab-wrap">
+							<table id="o-tabela">
+								<thead>
+									<tr>
+										<th>Item do orçamento</th>
+										<th>Qtd</th>
+										<th>CODPROD</th>
+										<th>Produto no Sankhya</th>
+										<th>Un.</th>
+										<th>Confiança</th>
+										<th>Obs.</th>
+									</tr>
+								</thead>
+								<tbody></tbody>
+							</table>
+						</div>
+						<div class="linha">
+							<button class="btn" id="b-copiar" type="button">Copiar tabela</button>
+						</div>
+						<h2 style="margin-top: 18px">Resumo da IA</h2>
+						<div id="o-resposta" class="resposta"></div>
+					</div>
+				</section>
+
+				<section data-painel="busca" class="oculto">
+					<div class="card">
+						<h2>Buscar produto</h2>
+						<p class="sub">Consulta direta ao cadastro (descrição, CODPROD ou referência).</p>
+						<form id="f-busca" class="linha">
+							<input
+								id="b-termo"
+								placeholder="Ex.: disjuntor 20A"
+								style="flex: 1; min-width: 200px"
+							/><button class="btn pri" type="submit">Buscar</button>
+						</form>
+						<div id="b-msg"></div>
+						<div class="tab-wrap">
+							<table id="b-tabela" class="oculto">
+								<thead></thead>
+								<tbody></tbody>
+							</table>
+						</div>
+					</div>
+				</section>
+
+				<section data-painel="conectar" class="oculto">
+					<div class="card">
+						<h2>Chaves de API</h2>
+						<p class="sub">
+							Cada chave dá acesso às funções desta ferramenta (buscar produtos, criar solicitação
+							pendente…). Ela aparece uma única vez — guarde-a. Revogue quando não usar mais.
+						</p>
+						<form id="f-chave" class="linha">
+							<input
+								id="c-nome"
+								placeholder="Nome (ex.: Claude do Marcelo)"
+								style="flex: 1; min-width: 200px"
+							/><button class="btn pri" type="submit">Gerar chave</button>
+						</form>
+						<div id="c-nova"></div>
+						<div class="tab-wrap">
+							<table id="c-tabela">
+								<thead>
+									<tr>
+										<th>Nome</th>
+										<th>Início</th>
+										<th>Criada em</th>
+										<th></th>
+									</tr>
+								</thead>
+								<tbody></tbody>
+							</table>
+						</div>
+					</div>
+					<div class="card">
+						<h2>Usar pelo Claude (MCP)</h2>
+						<p class="sub">
+							O Claude se conecta a esta ferramenta e usa as funções dela diretamente — você
+							conversa e pede “ache os códigos deste orçamento” ou “crie a solicitação”.
+						</p>
+						<p><b>Claude Code</b> (terminal):</p>
+						<pre id="mcp-cc"></pre>
+						<p>
+							<b>claude.ai / Claude Desktop</b> → Configurações → Conectores → Adicionar conector
+							personalizado → URL:
+						</p>
+						<pre id="mcp-url"></pre>
+						<p class="small">
+							A URL com a chave embutida é para clientes que não permitem configurar cabeçalho.
+							Trate-a como senha.
+						</p>
+					</div>
+					<div class="card">
+						<h2>API REST</h2>
+						<p class="sub">Para outros sistemas, automações ou para passar a um assistente.</p>
+						<pre id="api-ex"></pre>
+					</div>
+				</section>
+
+				<section data-painel="config" class="oculto">
+					<div class="card">
+						<h2>Conexão com o Sankhya</h2>
+						<p class="sub">
+							Dados do Portal do Desenvolvedor Sankhya (API Gateway). Os segredos ficam cifrados;
+							campos com •••••• já estão salvos — deixe em branco para manter.
+						</p>
+						<form id="f-sankhya">
+							<div class="grid">
+								<div>
+									<label for="s-baseUrl">URL do gateway</label
+									><input id="s-baseUrl" placeholder="https://api.sankhya.com.br" />
+								</div>
+								<div>
+									<label for="s-auth">Tipo de autenticação</label
+									><select id="s-auth">
+										<option value="oauth">OAuth (client_id + client_secret + X-Token)</option>
+										<option value="legado">Legado (token + appkey + usuário + senha)</option>
+									</select>
+								</div>
+								<div>
+									<label for="s-token">Token do gateway (X-Token)</label
+									><input id="s-token" type="password" autocomplete="off" />
+								</div>
+							</div>
+							<div class="grid">
+								<div>
+									<label for="s-authPath">Caminho da autenticação (opcional)</label
+									><input id="s-authPath" placeholder="/authenticate (OAuth) ou /login (legado)" />
+								</div>
+							</div>
+							<div class="grid" data-auth="oauth">
+								<div>
+									<label for="s-clientId">client_id</label
+									><input id="s-clientId" autocomplete="off" />
+								</div>
+								<div>
+									<label for="s-clientSecret">client_secret</label
+									><input id="s-clientSecret" type="password" autocomplete="off" />
+								</div>
+							</div>
+							<div class="grid" data-auth="legado">
+								<div>
+									<label for="s-appKey">AppKey</label
+									><input id="s-appKey" type="password" autocomplete="off" />
+								</div>
+								<div>
+									<label for="s-usuario">Usuário Sankhya</label
+									><input id="s-usuario" autocomplete="off" />
+								</div>
+								<div>
+									<label for="s-senha">Senha Sankhya</label
+									><input id="s-senha" type="password" autocomplete="new-password" />
+								</div>
+							</div>
+							<h2 style="margin-top: 20px">Padrões da solicitação de compra</h2>
+							<p class="sub">
+								Usados quando a IA ou a API não informam o campo. A TOP define o tipo de nota
+								(crie/escolha no Sankhya a TOP de solicitação de compra).
+							</p>
+							<div class="grid">
+								<div>
+									<label for="q-codTipOper">TOP (CODTIPOPER) *</label
+									><input id="q-codTipOper" inputmode="numeric" />
+								</div>
+								<div>
+									<label for="q-codEmp">Empresa (CODEMP)</label
+									><input id="q-codEmp" inputmode="numeric" />
+								</div>
+								<div>
+									<label for="q-codParc">Parceiro padrão (CODPARC)</label
+									><input id="q-codParc" inputmode="numeric" />
+								</div>
+								<div>
+									<label for="q-codTipVenda">Tipo de negociação (CODTIPVENDA)</label
+									><input id="q-codTipVenda" inputmode="numeric" />
+								</div>
+								<div>
+									<label for="q-codCenCus">Centro de resultado (CODCENCUS)</label
+									><input id="q-codCenCus" inputmode="numeric" />
+								</div>
+								<div>
+									<label for="q-codNat">Natureza (CODNAT)</label
+									><input id="q-codNat" inputmode="numeric" />
+								</div>
+								<div>
+									<label for="q-codVend">Comprador/vendedor (CODVEND)</label
+									><input id="q-codVend" inputmode="numeric" />
+								</div>
+								<div>
+									<label for="q-codLocalOrig">Local (CODLOCALORIG)</label
+									><input id="q-codLocalOrig" inputmode="numeric" />
+								</div>
+							</div>
+							<div class="linha">
+								<button class="btn pri" type="submit">Salvar</button
+								><button class="btn" id="b-testar" type="button">Testar conexão</button
+								><button class="btn perigo" id="b-limpar" type="button">Apagar credenciais</button>
+							</div>
+							<div id="s-msg"></div>
+						</form>
+					</div>
+					<div class="card">
+						<h2>IA (Claude)</h2>
+						<p class="sub">
+							Chave da API da Anthropic (console.anthropic.com) para o modo “Orçamento com IA”. Não
+							é necessária para usar a ferramenta pelo Claude via MCP. <span id="ia-estado"></span>
+						</p>
+						<form id="f-ia" class="linha">
+							<input
+								id="ia-key"
+								type="password"
+								placeholder="sk-ant-…"
+								autocomplete="off"
+								style="flex: 1; min-width: 220px"
+							/><button class="btn pri" type="submit">Salvar</button
+							><button class="btn perigo" id="b-ia-rem" type="button">Remover</button>
+						</form>
+						<div id="ia-msg"></div>
+					</div>
+					<div class="card">
+						<h2>Trocar senha do painel</h2>
+						<form id="f-senha">
+							<div class="grid">
+								<div>
+									<label for="p-atual">Senha atual</label
+									><input id="p-atual" type="password" autocomplete="current-password" />
+								</div>
+								<div>
+									<label for="p-nova">Nova senha (mín. 10)</label
+									><input id="p-nova" type="password" autocomplete="new-password" />
+								</div>
+							</div>
+							<div class="linha"><button class="btn pri" type="submit">Trocar</button></div>
+							<div id="p-msg"></div>
+						</form>
+					</div>
+				</section>
+
+				<section data-painel="historico" class="oculto">
+					<div class="card">
+						<h2>Histórico</h2>
+						<p class="sub">Solicitações criadas, uso da IA, mudanças de configuração e chaves.</p>
+						<div class="linha" style="margin-top: 0">
+							<button class="btn" id="b-hist" type="button">Atualizar</button>
+						</div>
+						<div class="tab-wrap">
+							<table id="h-tabela">
+								<thead>
+									<tr>
+										<th>Quando</th>
+										<th>Ação</th>
+										<th>Origem</th>
+										<th>Detalhe</th>
+									</tr>
+								</thead>
+								<tbody></tbody>
+							</table>
+						</div>
+					</div>
+				</section>
+			</main>
+		</div>
+		<script src="/app.js"></script>
+	</body>
+</html>

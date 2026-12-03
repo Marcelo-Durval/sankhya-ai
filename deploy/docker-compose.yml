@@ -1,0 +1,37 @@
+# Uma instância do Sankhya IA (subida pelo SaaS Hub ou à mão).
+# Contrato do Hub: nada de container_name nem porta fixa; nome, volume e rede
+# derivam de COMPOSE_PROJECT_NAME; a porta do host vem de SANKHYA_IA_PORT.
+services:
+  sankhya-ia:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - '${SANKHYA_IA_BIND:-127.0.0.1}:${SANKHYA_IA_PORT:-8080}:8080'
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      APP_ORIGIN: ${APP_ORIGIN:-}
+      APP_MASTER_KEY: ${APP_MASTER_KEY:?defina APP_MASTER_KEY}
+      HUB_ADMIN_EMAIL: ${HUB_ADMIN_EMAIL:-}
+      HUB_ADMIN_PASSWORD: ${HUB_ADMIN_PASSWORD:-}
+      BRIDGE_API_KEYS: ${BRIDGE_API_KEYS:-}
+      BRIDGE_PERMITIR_SQL: ${BRIDGE_PERMITIR_SQL:-0}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      IA_MODELO: ${IA_MODELO:-claude-opus-5-5}
+      IA_ESFORCO: ${IA_ESFORCO:-medium}
+      SANKHYA_BASE_URL: ${SANKHYA_BASE_URL:-}
+      SANKHYA_AUTH: ${SANKHYA_AUTH:-}
+      SANKHYA_CAMPOS_REFERENCIA: ${SANKHYA_CAMPOS_REFERENCIA:-}
+      SANKHYA_CAMPOS_PRODUTO: ${SANKHYA_CAMPOS_PRODUTO:-}
+    volumes:
+      - dados:/data
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:8080/health']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  dados:

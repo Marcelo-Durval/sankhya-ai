@@ -3,6 +3,7 @@ package sankhya
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -115,6 +116,14 @@ func TestCriarSolicitacaoFicaPendente(t *testing.T) {
 	if corpo.RequestBody.Nota.Cabecalho["CODTIPOPER"]["$"] != "500" {
 		t.Fatalf("TOP padrão não aplicada: %v", corpo.RequestBody.Nota.Cabecalho)
 	}
+	// TIPMOV obrigatório: vem da versão vigente da TOP (a 500 tem uma versão antiga com "C")
+	if corpo.RequestBody.Nota.Cabecalho["TIPMOV"]["$"] != "J" {
+		t.Fatalf("TIPMOV: %v", corpo.RequestBody.Nota.Cabecalho["TIPMOV"])
+	}
+	// TOP inexistente: erro claro antes de chamar o incluirNota
+	if _, err := c.CriarSolicitacao(ctx, Solicitacao{Itens: []ItemSolicitacao{{CodProd: 1001, Quantidade: 1}}, Padroes: Padroes{CodTipOper: "777"}}); err == nil || !strings.Contains(err.Error(), "777") {
+		t.Fatalf("TOP inexistente: %v", err)
+	}
 	// sem TOP configurada: erro claro
 	c2, _ := novoTeste(t, Config{Token: "xt", ClientID: "cid", ClientSecret: "cs"})
 	if _, err := c2.CriarSolicitacao(ctx, Solicitacao{Itens: []ItemSolicitacao{{CodProd: 1001, Quantidade: 1}}}); err == nil {
@@ -139,5 +148,66 @@ func TestServicoForaDaListaEConsultaSQL(t *testing.T) {
 	}
 	if _, err := c.ConsultarSQL(ctx, "SELECT CODPROD, DESCRPROD FROM TGFPRO", 10); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCadastrarProdutoUsaDatasetSave(t *testing.T) {
+	ctx := context.Background()
+	cfg := oauth
+	cfg.Cadastro = PadroesCadastro{CodGrupoProd: "10", CodVol: "UN", UsoProd: "C", Extras: map[string]string{"ORIGPROD": "0", "x;drop": "1"}}
+	c, sim := novoTeste(t, cfg)
+	r, err := c.CadastrarProduto(ctx, NovoProduto{Descricao: "luva de vaqueta", NCM: "4203.29.00"})
+	if err != nil || r["cadastrado"] != true || r["codprod"] != "5001" {
+		t.Fatalf("cadastro: %v %v", r, err)
+	}
+	var corpo struct {
+		RequestBody struct {
+			EntityName string            `json:"entityName"`
+			Fields     []string          `json:"fields"`
+			Records    []json.RawMessage `json:"records"`
+		} `json:"requestBody"`
+	}
+	for _, ch := range sim.Chamadas {
+		if ch.Nome == "DatasetSP.save" {
+			if ch.Modulo != "mge" {
+				t.Fatalf("módulo: %s", ch.Modulo)
+			}
+			_ = json.Unmarshal([]byte(ch.Corpo), &corpo)
+		}
+	}
+	b := corpo.RequestBody
+	if b.EntityName != "Produto" || b.Fields[0] != "CODPROD" || !slices.Contains(b.Fields, "ORIGPROD") || slices.Contains(b.Fields, "X;DROP") || !slices.Contains(b.Fields, "NCM") {
+		t.Fatalf("corpo do save: %+v", b)
+	}
+	if strings.Contains(string(b.Records[0]), `"pk"`) {
+		t.Fatal("inclusão mandou pk (viraria alteração)")
+	}
+	// sem grupo configurado nem informado: não grava
+	c2, _ := novoTeste(t, oauth)
+	if _, err := c2.CadastrarProduto(ctx, NovoProduto{Descricao: "x", CodVol: "UN"}); err == nil {
+		t.Fatal("cadastrou sem grupo")
+	}
+}
+
+func TestExpressaoDoSimulador(t *testing.T) {
+	r := map[string]string{"CODPROD": "10", "DESCRPROD": "PARAFUSO M8", "DTNEG": "05/11/2026", "TIPO": "P"}
+	casos := []struct {
+		expr string
+		ps   []map[string]string
+		ok   bool
+	}{
+		{"this.CODPROD IN (?,?) AND this.TIPO = 'P'", []map[string]string{{"$": "9"}, {"$": "10"}}, true},
+		{"(UPPER(this.DESCRPROD) LIKE ? AND UPPER(this.DESCRPROD) LIKE ?) OR this.CODPROD = ?", []map[string]string{{"$": "%PARA%"}, {"$": "%M9%"}, {"$": "11"}}, false},
+		{"this.DTNEG >= ? AND this.DTNEG <= ?", []map[string]string{{"$": "01/11/2026", "type": "D"}, {"$": "30/11/2026", "type": "D"}}, true},
+		{"this.CODPROD > 9", nil, true},
+	}
+	for _, cs := range casos {
+		c, err := compilarSim(cs.expr, cs.ps)
+		if err != nil || c(r) != cs.ok {
+			t.Fatalf("%s: %v %v", cs.expr, err, err == nil && c(r))
+		}
+	}
+	if _, err := compilarSim("this.X = ? AND", []map[string]string{{"$": "1"}}); err == nil {
+		t.Fatal("expressão quebrada aceita")
 	}
 }

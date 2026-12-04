@@ -32,6 +32,8 @@ var ServicosPermitidos = map[string]string{
 	"CRUDServiceProvider.loadRecords": "mge",
 	"DbExplorerSP.executeQuery":       "mge",
 	"CACSP.incluirNota":               "mgecom",
+	// só usado por CadastrarProduto (entidade Produto fixa no código)
+	"DatasetSP.save": "mge",
 }
 
 // Config é a conexão com o Sankhya (segredos já decifrados).
@@ -50,6 +52,9 @@ type Config struct {
 	CamposProduto    []string
 	CamposReferencia []string
 	Solicitacao      Padroes
+	Requisicao       Padroes
+	Cadastro         PadroesCadastro
+	Compras          Compras
 }
 
 // Padroes da solicitação de compra (Configurações → Solicitação).
@@ -62,6 +67,8 @@ type Padroes struct {
 	CodNat       string `json:"codnat"`
 	CodVend      string `json:"codvend"`
 	CodLocalOrig string `json:"codlocalorig"`
+	// TipMov sobrescreve o tipo de movimento; vazio = lido da própria TOP no Sankhya
+	TipMov string `json:"tipmov"`
 }
 
 // Completa diz se há credenciais suficientes para falar com o Sankhya de verdade.
@@ -91,6 +98,8 @@ type Cliente struct {
 
 	camposProduto    []string
 	camposReferencia []string
+
+	tops sync.Map // CODTIPOPER → Registro (cache de DadosTOP)
 }
 
 var reIdent = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,40}$`)
@@ -544,12 +553,32 @@ func limitar(s string, n int) string {
 	return s
 }
 
-// CriarSolicitacao inclui a nota via CACSP.incluirNota. NUNCA confirma: fica pendente.
+// CriarSolicitacao inclui a solicitação de compra (TOP da solicitação). NUNCA confirma: fica pendente.
 func (c *Cliente) CriarSolicitacao(ctx context.Context, s Solicitacao) (SolicitacaoCriada, error) {
-	p := c.cfg.Solicitacao
-	top := primeiro(s.CodTipOper, p.CodTipOper)
-	if top == "" {
+	if primeiro(s.CodTipOper, c.cfg.Solicitacao.CodTipOper) == "" {
 		return SolicitacaoCriada{}, erro("Configure a TOP (tipo de operação) da solicitação de compra em Configurações.")
+	}
+	return c.incluirMovimento(ctx, c.cfg.Solicitacao, s, "pendente de liberação")
+}
+
+// CriarRequisicao inclui a requisição de materiais ao almoxarifado (TOP da requisição). Também
+// fica pendente: o atendimento/confirmação é feito no Sankhya.
+func (c *Cliente) CriarRequisicao(ctx context.Context, s Solicitacao) (SolicitacaoCriada, error) {
+	p := c.cfg.Requisicao
+	if primeiro(s.CodTipOper, p.CodTipOper) == "" {
+		return SolicitacaoCriada{}, erro("Configure a TOP da requisição de materiais em Configurações → Compras e almoxarifado.")
+	}
+	if primeiro(s.CodLocalOrig, p.CodLocalOrig) == "" {
+		return SolicitacaoCriada{}, erro("Configure o local de estoque do almoxarifado (CODLOCAL) da requisição em Configurações.")
+	}
+	return c.incluirMovimento(ctx, p, s, "pendente de atendimento")
+}
+
+// incluirMovimento grava a nota via CACSP.incluirNota com os padrões do tipo de operação.
+func (c *Cliente) incluirMovimento(ctx context.Context, p Padroes, s Solicitacao, situacao string) (SolicitacaoCriada, error) {
+	top := primeiro(s.CodTipOper, p.CodTipOper)
+	if !soDigitos.MatchString(top) {
+		return SolicitacaoCriada{}, erro("TOP inválida: %s", top)
 	}
 	if len(s.Itens) == 0 {
 		return SolicitacaoCriada{}, erro("A solicitação precisa de ao menos um item.")
@@ -557,9 +586,21 @@ func (c *Cliente) CriarSolicitacao(ctx context.Context, s Solicitacao) (Solicita
 	if len(s.Itens) > 200 {
 		return SolicitacaoCriada{}, erro("Máximo de 200 itens por solicitação.")
 	}
+	tipmov := primeiro(s.TipMov, p.TipMov)
+	if tipmov == "" {
+		t, err := c.DadosTOP(ctx, top)
+		if err != nil {
+			return SolicitacaoCriada{}, err
+		}
+		if t == nil {
+			return SolicitacaoCriada{}, erro("A TOP %s não existe no Sankhya.", top)
+		}
+		tipmov = fmt.Sprint(t["TIPMOV"])
+	}
 	cab := map[string]any{
 		"NUNOTA":     map[string]any{},
 		"CODTIPOPER": v(top),
+		"TIPMOV":     v(tipmov),
 		"CODEMP":     v(primeiro(s.CodEmp, p.CodEmp, "1")),
 		"DTNEG":      v(primeiro(s.DtNeg, DataSankhya(time.Now()))),
 		"CODVEND":    v(primeiro(s.CodVend, p.CodVend, "0")),
@@ -629,18 +670,7 @@ func (c *Cliente) CriarSolicitacao(ctx context.Context, s Solicitacao) (Solicita
 	if nunota == "" || nunota == "null" {
 		return SolicitacaoCriada{}, erro("O Sankhya não devolveu o número único (NUNOTA).")
 	}
-	return SolicitacaoCriada{NUNOTA: nunota, Itens: len(itens), Situacao: "pendente de liberação"}, nil
-}
-
-// ConsultarNota devolve o cabeçalho de uma nota (nil se não existe).
-func (c *Cliente) ConsultarNota(ctx context.Context, nunota int64) (Registro, error) {
-	p, err := c.loadRecords(ctx, "CabecalhoNota",
-		[]string{"NUNOTA", "NUMNOTA", "CODTIPOPER", "CODPARC", "DTNEG", "STATUSNOTA", "PENDENTE", "VLRNOTA"},
-		"this.NUNOTA = ?", []param{{valor: strconv.FormatInt(nunota, 10), tipo: "I"}})
-	if err != nil || len(p.Registros) == 0 {
-		return nil, err
-	}
-	return p.Registros[0], nil
+	return SolicitacaoCriada{NUNOTA: nunota, Itens: len(itens), Situacao: situacao}, nil
 }
 
 var reSelect = regexp.MustCompile(`(?is)^(select|with)\s`)

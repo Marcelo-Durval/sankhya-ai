@@ -70,13 +70,26 @@ H=(-H "Authorization: $TOKEN" -H 'Content-Type: application/json')
 api() { curl -s -X "$1" "$URL$2" "${H[@]}" ${3:+-d "$3"}; }
 
 R=$(api GET /api/sankhya/status); [ "$(echo "$R" | j "d['ambiente']")" = "simulado" ] || falha "status: $R"
-R=$(api POST /api/sankhya/config '{"solicitacao":{"codtipoper":"500","codemp":"1"},"segredo":{"token":"x"}}')
+R=$(api POST /api/sankhya/config '{"solicitacao":{"codtipoper":"500","codemp":"1"},"requisicao":{"codtipoper":"502","codlocalorig":"101"},"compras":{"tops_pedido":"501"},"cadastro":{"codgrupoprod":"10","codvol":"UN"},"segredo":{"token":"x"}}')
 [ "$(echo "$R" | j "d['ok']")" = "True" ] || falha "config: $R"
 R=$(api POST /api/sankhya/testar); [ "$(echo "$R" | j "d['ok']")" = "True" ] || falha "testar conexão: $R"
 echo "ok: configuração e teste de conexão"
 
 R=$(api POST /api/sankhya/ferramentas/buscar_produtos '{"termo":"disjuntor"}')
 [ "$(echo "$R" | j "len(d['resultado']['produtos'])")" = "2" ] || falha "buscar_produtos: $R"
+R=$(api POST /api/sankhya/ferramentas/consultar_estoque '{"codprods":[1001]}')
+[ "$(echo "$R" | j "d['resultado']['produtos'][0]['disponivel'] == 370")" = "True" ] || falha "consultar_estoque: $R"
+R=$(api POST /api/sankhya/ferramentas/listar_pedidos_compra '{"codprod":1003}')
+[ "$(echo "$R" | j "len(d['resultado']['notas'])")" = "1" ] || falha "listar_pedidos_compra: $R"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$URL/api/sankhya/ferramentas/criar_solicitacao_compra" "${H[@]}" -d '{"itens":[{"codprod":1003,"quantidade":50}]}')
+[ "$CODE" = "403" ] || falha "gravou em modo somente leitura (HTTP $CODE)"
+echo "ok: somente leitura por padrão (consultas liberadas, gravação bloqueada)"
+R=$(api POST /api/sankhya/config '{"modo":{"gravacao":true}}'); [ "$(echo "$R" | j "d['ok']")" = "True" ] || falha "ligar gravação: $R"
+R=$(api POST /api/sankhya/ferramentas/requisitar_material '{"itens":[{"codprod":3003,"quantidade":2}]}')
+[ "$(echo "$R" | j "d['resultado']['nunota']")" != "" ] || falha "requisitar_material: $R"
+R=$(api POST /api/sankhya/ferramentas/cadastrar_produto '{"descricao":"FITA ISOLANTE 19MM"}')
+[ "$(echo "$R" | j "d['resultado']['codprod']")" = "5001" ] || falha "cadastrar_produto: $R"
+echo "ok: gravação ligada (requisição e cadastro de produto)"
 R=$(api POST /api/sankhya/ferramentas/criar_solicitacao_compra '{"itens":[{"codprod":1003,"quantidade":50}]}')
 NUNOTA=$(echo "$R" | j "d['resultado']['nunota']"); [ -n "$NUNOTA" ] || falha "criar solicitação: $R"
 R=$(api POST /api/sankhya/ferramentas/consultar_nota "{\"nunota\":$NUNOTA}")

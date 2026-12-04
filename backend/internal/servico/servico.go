@@ -31,26 +31,49 @@ func PermitirSQL() bool {
 	return v == "1" || v == "true" || v == "sim"
 }
 
-// Filtro de ferramentas para o acesso.
-func (a Acesso) Filtro() ferramentas.Filtro {
-	return ferramentas.Filtro{PermitirSQL: PermitirSQL(), SomenteLeitura: a.SomenteLeitura || a.Papel == "leitor"}
+// Filtro de ferramentas para o acesso, já com o modo de operação da instância
+// (somente leitura bloqueia toda escrita, para todos os papéis e caminhos).
+func (a Acesso) Filtro(modo config.Modo) ferramentas.Filtro {
+	return ferramentas.Filtro{
+		PermitirSQL:    PermitirSQL(),
+		SomenteLeitura: a.SomenteLeitura || a.Papel == "leitor",
+		Bloqueada:      func(op string) bool { return !modo.Permite(op) },
+	}
+}
+
+// FiltroApp lê o modo da configuração atual e monta o filtro.
+func FiltroApp(app core.App, a Acesso) (ferramentas.Filtro, error) {
+	cfg, err := config.Carregar(app)
+	if err != nil {
+		return ferramentas.Filtro{}, err
+	}
+	return a.Filtro(config.LerModo(cfg)), nil
 }
 
 // ErrSemPermissao: ferramenta de escrita chamada por quem só lê.
 var ErrSemPermissao = errors.New("seu perfil não pode executar esta ação")
 
+// ErrModoLeitura: a instância está em somente leitura (ou a operação está desligada).
+var ErrModoLeitura = errors.New("a aplicação está em modo SOMENTE LEITURA para esta operação: o administrador libera a gravação em Configurações → Modo de operação")
+
 // Executar roda a ferramenta. Devolve o resultado e o ambiente ("simulado" | "sankhya").
 func Executar(ctx context.Context, app core.App, a Acesso, nome string, args json.RawMessage) (any, string, error) {
-	f, ok := ferramentas.Buscar(a.Filtro(), nome)
-	if !ok {
-		if _, existe := ferramentas.Buscar(ferramentas.Filtro{PermitirSQL: PermitirSQL()}, nome); existe {
-			return nil, "", ErrSemPermissao
-		}
-		return nil, "", ferramentas.ErrIndisponivel
-	}
 	cfg, err := config.Carregar(app)
 	if err != nil {
 		return nil, "", err
+	}
+	modo := config.LerModo(cfg)
+	f, ok := ferramentas.Buscar(a.Filtro(modo), nome)
+	if !ok {
+		t, existe := ferramentas.PorNome(nome)
+		switch {
+		case !existe || (t.SQL && !PermitirSQL()):
+			return nil, "", ferramentas.ErrIndisponivel
+		case a.SomenteLeitura || a.Papel == "leitor":
+			return nil, "", ErrSemPermissao
+		default:
+			return nil, "", ErrModoLeitura
+		}
 	}
 	cli, ambiente, err := config.Cliente(cfg)
 	if err != nil {

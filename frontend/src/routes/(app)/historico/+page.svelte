@@ -18,6 +18,10 @@
 
 	const ROTULO: Record<string, string> = {
 		criar_solicitacao_compra: 'Solicitação criada',
+		requisitar_material: 'Requisição criada',
+		cadastrar_produto: 'Produto cadastrado',
+		'modo.gravacao': 'Gravação liberada',
+		'modo.somente_leitura': 'Voltou para somente leitura',
 		'orcamento.processar': 'Orçamento processado',
 		'config.salvar': 'Configuração alterada',
 		'chave.criar': 'Chave criada'

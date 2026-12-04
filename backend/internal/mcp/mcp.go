@@ -17,7 +17,10 @@ var versoes = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
 
 const instrucoes = `Ferramenta de integração com o ERP Sankhya.
 - Para achar códigos de produto de um orçamento: use buscar_produtos item a item (tente variações de termo se nada vier) e confirme com obter_produto quando preciso. Nunca invente CODPROD.
-- criar_solicitacao_compra cria a solicitação PENDENTE DE LIBERAÇÃO; a liberação é sempre manual no Sankhya. Antes de criar, mostre ao usuário a lista de itens e códigos encontrados, a menos que ele já tenha pedido para criar direto.`
+- Fluxo de um material: buscar_produtos (tente variações) → consultar_estoque → se faltar, veja se já há pedido (listar_pedidos_compra com codprod) ou solicitação (listar_solicitacoes_compra) → só então crie a solicitação (criar_solicitacao_compra) ou, havendo saldo, a requisição ao almoxarifado (requisitar_material).
+- cadastrar_produto só depois de procurar bem sem achar e com a confirmação do usuário.
+- criar_solicitacao_compra e requisitar_material criam notas PENDENTES; a liberação/confirmação é sempre manual no Sankhya. Antes de gravar, mostre ao usuário os itens e códigos, a menos que ele já tenha pedido para gravar direto.
+- Se as ferramentas de gravação não aparecerem, a aplicação está em modo SOMENTE LEITURA (o administrador libera em Configurações).`
 
 // Executor roda uma ferramenta (com permissão e auditoria já aplicadas por quem chama).
 type Executor func(ctx context.Context, nome string, args json.RawMessage) (any, error)

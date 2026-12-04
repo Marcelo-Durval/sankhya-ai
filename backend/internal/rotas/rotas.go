@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,7 +31,7 @@ import (
 )
 
 // Versao da aplicação (mostrada no MCP e no status).
-var Versao = "0.2.0"
+var Versao = "0.3.0"
 
 // OpcoesIA extras (testes apontam para uma API da Anthropic falsa).
 var OpcoesIA ia.Opcoes
@@ -78,6 +80,8 @@ func erroHTTP(e *core.RequestEvent, err error) error {
 		return e.BadRequestError(err.Error(), nil)
 	case errors.Is(err, servico.ErrSemPermissao):
 		return e.ForbiddenError("Seu perfil não pode executar esta ação.", nil)
+	case errors.Is(err, servico.ErrModoLeitura):
+		return e.ForbiddenError("A aplicação está em modo somente leitura para esta operação. O administrador libera a gravação em Configurações → Modo de operação.", nil)
 	case errors.Is(err, ferramentas.ErrIndisponivel):
 		return e.NotFoundError("Ferramenta indisponível.", nil)
 	case errors.As(err, &es):
@@ -117,6 +121,10 @@ func Register(app core.App) {
 				"ambiente":    config.Ambiente(cfg),
 				"conexao":     config.LerConexao(cfg),
 				"solicitacao": config.LerPadroes(cfg),
+				"requisicao":  config.LerRequisicao(cfg),
+				"cadastro":    config.LerCadastro(cfg),
+				"compras":     config.LerCompras(cfg),
+				"modo":        modoStatus(config.LerModo(cfg)),
 				"segredos": map[string]bool{
 					"token": seg.Token != "", "client_secret": seg.ClientSecret != "", "appkey": seg.AppKey != "", "senha": seg.Senha != "",
 				},
@@ -136,11 +144,15 @@ func Register(app core.App) {
 				return e.ForbiddenError("Só o administrador altera a configuração.", nil)
 			}
 			var body struct {
-				Conexao     *config.Conexao    `json:"conexao"`
-				Segredo     map[string]*string `json:"segredo"` // "" = manter; null = apagar
-				Solicitacao *sankhya.Padroes   `json:"solicitacao"`
-				IA          *config.IA         `json:"ia"`
-				ChaveIA     *string            `json:"chave_ia"` // "" = apagar
+				Conexao     *config.Conexao          `json:"conexao"`
+				Segredo     map[string]*string       `json:"segredo"` // "" = manter; null = apagar
+				Solicitacao *sankhya.Padroes         `json:"solicitacao"`
+				Requisicao  *sankhya.Padroes         `json:"requisicao"`
+				Cadastro    *sankhya.PadroesCadastro `json:"cadastro"`
+				Compras     *sankhya.Compras         `json:"compras"`
+				Modo        *config.Modo             `json:"modo"`
+				IA          *config.IA               `json:"ia"`
+				ChaveIA     *string                  `json:"chave_ia"` // "" = apagar
 			}
 			if err := e.BindBody(&body); err != nil {
 				return e.BadRequestError("Corpo inválido.", nil)
@@ -184,15 +196,46 @@ func Register(app core.App) {
 				}
 				mudou = append(mudou, "segredo")
 			}
-			if p := body.Solicitacao; p != nil {
-				for _, x := range []*string{&p.CodTipOper, &p.CodTipVenda, &p.CodEmp, &p.CodParc, &p.CodCenCus, &p.CodNat, &p.CodVend, &p.CodLocalOrig} {
-					*x = strings.TrimSpace(*x)
-					if *x != "" && !reNumero.MatchString(*x) {
-						return e.BadRequestError("Os códigos da solicitação devem ser numéricos.", nil)
-					}
+			for campo, p := range map[string]*sankhya.Padroes{"solicitacao": body.Solicitacao, "requisicao": body.Requisicao} {
+				if p == nil {
+					continue
 				}
-				cfg.Set("solicitacao", p)
-				mudou = append(mudou, "solicitacao")
+				if err := validarPadroes(p); err != nil {
+					return e.BadRequestError(err.Error(), nil)
+				}
+				cfg.Set(campo, p)
+				mudou = append(mudou, campo)
+			}
+			if p := body.Cadastro; p != nil {
+				if err := validarCadastro(p); err != nil {
+					return e.BadRequestError(err.Error(), nil)
+				}
+				cfg.Set("cadastro", p)
+				mudou = append(mudou, "cadastro")
+			}
+			if p := body.Compras; p != nil {
+				p.TOPsPedido = strings.Join(sankhya.Tops(p.TOPsPedido), ", ")
+				p.TOPsSolicitacao = strings.Join(sankhya.Tops(p.TOPsSolicitacao), ", ")
+				p.TOPsRequisicao = strings.Join(sankhya.Tops(p.TOPsRequisicao), ", ")
+				cfg.Set("compras", p)
+				mudou = append(mudou, "compras")
+			}
+			var mudancaModo map[string]any
+			if m := body.Modo; m != nil {
+				ops := map[string]bool{}
+				for k, v := range m.Operacoes {
+					if !slices.Contains(ferramentas.Operacoes, k) {
+						return e.BadRequestError("Operação desconhecida: "+k, nil)
+					}
+					ops[k] = v
+				}
+				m.Operacoes = ops
+				antes := config.LerModo(cfg)
+				cfg.Set("modo", m)
+				mudou = append(mudou, "modo")
+				if antes.Gravacao != m.Gravacao || !maps.Equal(antes.Operacoes, m.Operacoes) {
+					mudancaModo = map[string]any{"antes": modoStatus(antes), "depois": modoStatus(*m)}
+				}
 			}
 			if body.IA != nil {
 				cfg.Set("ia", body.IA)
@@ -208,6 +251,13 @@ func Register(app core.App) {
 				return err
 			}
 			audit.Log(e.App, ator(e), "config.salvar", "configuracoes", cfg.Id, map[string]any{"campos": mudou})
+			if mudancaModo != nil {
+				acao := "modo.somente_leitura"
+				if body.Modo.Gravacao {
+					acao = "modo.gravacao"
+				}
+				audit.Log(e.App, ator(e), acao, "configuracoes", cfg.Id, mudancaModo)
+			}
 			return e.JSON(http.StatusOK, map[string]any{"ok": true, "ambiente": config.Ambiente(cfg)})
 		})
 
@@ -230,6 +280,48 @@ func Register(app core.App) {
 				return e.JSON(http.StatusOK, map[string]any{"ok": false, "ambiente": ambiente, "erro": err.Error()})
 			}
 			return e.JSON(http.StatusOK, map[string]any{"ok": true, "ambiente": ambiente, "amostra": amostra})
+		})
+
+		// --- confere as TOPs configuradas no Sankhya (descrição e tipo de movimento)
+		g.POST("/tops", func(e *core.RequestEvent) error {
+			if !ehAdmin(e) {
+				return e.ForbiddenError("Só o administrador.", nil)
+			}
+			var body struct {
+				Tops []string `json:"tops"`
+			}
+			if err := e.BindBody(&body); err != nil {
+				return e.BadRequestError("Corpo inválido.", nil)
+			}
+			tops := sankhya.Tops(strings.Join(body.Tops, ","))
+			if len(tops) == 0 || len(tops) > 30 {
+				return e.BadRequestError("Informe de 1 a 30 TOPs.", nil)
+			}
+			cfg, err := config.Carregar(e.App)
+			if err != nil {
+				return err
+			}
+			cli, ambiente, err := config.Cliente(cfg)
+			if err != nil {
+				return erroHTTP(e, err)
+			}
+			ctx, cancel := context.WithTimeout(e.Request.Context(), 45*time.Second)
+			defer cancel()
+			out := []map[string]any{}
+			for _, t := range tops {
+				r, err := cli.DadosTOP(ctx, t)
+				item := map[string]any{"codtipoper": t}
+				switch {
+				case err != nil:
+					item["erro"] = err.Error()
+				case r == nil:
+					item["existe"] = false
+				default:
+					item["existe"], item["descricao"], item["tipmov"], item["ativo"] = true, r["DESCROPER"], r["TIPMOV"], r["ATIVO"]
+				}
+				out = append(out, item)
+			}
+			return e.JSON(http.StatusOK, map[string]any{"ambiente": ambiente, "tops": out})
 		})
 
 		// --- chaves de API (admin): o valor volta só aqui
@@ -262,9 +354,13 @@ func Register(app core.App) {
 			if !ok {
 				return e.UnauthorizedError("Use o login ou Authorization: Bearer <chave>.", nil)
 			}
+			filtro, err := servico.FiltroApp(e.App, a)
+			if err != nil {
+				return err
+			}
 			lista := []map[string]any{}
-			for _, f := range ferramentas.Ativas(a.Filtro()) {
-				lista = append(lista, map[string]any{"nome": f.Nome, "descricao": f.Descricao, "escrita": f.Escrita, "parametros": f.Schema})
+			for _, f := range ferramentas.Ativas(filtro) {
+				lista = append(lista, map[string]any{"nome": f.Nome, "descricao": f.Descricao, "escrita": f.Escrita, "operacao": f.Operacao, "parametros": f.Schema})
 			}
 			return e.JSON(http.StatusOK, map[string]any{"ferramentas": lista})
 		})
@@ -319,9 +415,13 @@ func Register(app core.App) {
 			if err != nil {
 				return e.JSON(http.StatusBadRequest, mcp.Erro(nil, -32700, "Corpo inválido."))
 			}
+			filtro, err := servico.FiltroApp(e.App, a)
+			if err != nil {
+				return err
+			}
 			srv := &mcp.Servidor{
 				Versao: Versao,
-				Filtro: a.Filtro(),
+				Filtro: filtro,
 				Executar: func(ctx context.Context, nome string, args json.RawMessage) (any, error) {
 					ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 					defer cancel()
@@ -433,6 +533,9 @@ func criarOrcamento(e *core.RequestEvent, a servico.Acesso) error {
 	if err != nil {
 		return err
 	}
+	if modo == "criar" && !config.LerModo(cfg).Permite(ferramentas.OpSolicitacao) {
+		return e.ForbiddenError("A aplicação está em modo somente leitura: o modo \"criar\" fica disponível quando o administrador liberar a gravação de solicitações em Configurações → Modo de operação.", nil)
+	}
 	chave := config.ChaveIA(cfg)
 	if chave == "" && OpcoesIA.APIKey == "" {
 		return e.BadRequestError("Cadastre a chave da API da Anthropic em Configurações para usar o modo IA.", nil)
@@ -494,11 +597,21 @@ func criarOrcamento(e *core.RequestEvent, a servico.Acesso) error {
 func processar(app core.App, id string, op ia.Opcoes, criar bool, a servico.Acesso, entrada ia.Entrada) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
+	// o orçamento só procura produtos e cria solicitação: nada de cadastrar ou requisitar
+	filtro, err := servico.FiltroApp(app, a)
+	if err != nil {
+		filtro = ferramentas.Filtro{SomenteLeitura: true}
+	}
+	filtro.Excluir = []string{"cadastrar_produto", "requisitar_material", "listar_requisicoes"}
+	ativas := ferramentas.Ativas(filtro)
 	exec := func(ctx context.Context, nome string, args json.RawMessage) (any, error) {
+		if !slices.ContainsFunc(ativas, func(f ferramentas.Ferramenta) bool { return f.Nome == nome }) {
+			return nil, ferramentas.ErrIndisponivel
+		}
 		r, _, err := servico.Executar(ctx, app, a, nome, args)
 		return r, err
 	}
-	res, err := ia.Processar(ctx, op, criar, ferramentas.Ativas(a.Filtro()), exec, entrada)
+	res, err := ia.Processar(ctx, op, criar, ativas, exec, entrada)
 	rec, ferr := app.FindRecordById("orcamentos", id)
 	if ferr != nil {
 		app.Logger().Error("orçamento sumiu durante o processamento", "id", id, "erro", ferr)

@@ -36,6 +36,8 @@
 	});
 
 	const ambiente = $derived(appState.configEmpresa?.ambiente ?? '');
+	const modo = $derived(appState.configEmpresa?.modo);
+	const ehAdmin = $derived(perfil === 'admin');
 
 	let menuAberto = $state(false);
 </script>
@@ -77,6 +79,23 @@
 				title="Sem credenciais do Sankhya: usando um catálogo de exemplo"
 				><span class="h-1.5 w-1.5 rounded-full" style="background: var(--yellow)"></span>Modo
 				simulado</a
+			>
+		{/if}
+		{#if modo}
+			<svelte:element
+				this={ehAdmin ? 'a' : 'span'}
+				href={ehAdmin ? '/configuracoes?aba=modo' : undefined}
+				class="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[12px] font-medium"
+				style={modo.gravacao
+					? 'color: var(--red); border-color: rgba(var(--red-rgb), .4); background: rgba(var(--red-rgb), .08)'
+					: 'color: var(--text-muted); border-color: var(--border)'}
+				title={modo.gravacao
+					? 'A aplicação pode gravar no Sankhya (solicitações, requisições, cadastros)'
+					: 'Só consultas: nada é gravado no Sankhya'}
+				data-tour="modo"
+				><Icon nome={modo.gravacao ? 'pencil' : 'lock'} size={12} /><span class="hidden sm:inline"
+					>{modo.gravacao ? 'Gravação ligada' : 'Somente leitura'}</span
+				></svelte:element
 			>
 		{/if}
 

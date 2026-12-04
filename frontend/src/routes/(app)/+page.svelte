@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { podeGravar } from '$lib/sankhya';
 	import { onMount, onDestroy } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { pb } from '$lib/pocketbase';
@@ -13,7 +14,7 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
 
-	const escreve = $derived(podeEscrever(getPerfil()));
+	const escreve = $derived(podeEscrever(getPerfil()) && podeGravar('solicitacao_compra'));
 
 	let texto = $state('');
 	let instrucoes = $state('');
@@ -194,7 +195,8 @@
 					><span class="text-[14px] font-medium">Buscar e criar a solicitação de compra</span><br
 					/><span class="text-[12.5px] text-fg-dim"
 						>Lança a nota pela TOP configurada e deixa <strong>pendente de liberação</strong>. Só
-						entram os itens com correspondência certa.</span
+						entram os itens com correspondência certa.{#if !podeGravar('solicitacao_compra')}
+							<br /><Icon nome="lock" size={11} /> Indisponível no modo somente leitura.{/if}</span
 					></span
 				>
 			</label>

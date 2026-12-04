@@ -11,8 +11,21 @@ export const tourGeral: Tour = {
 		},
 		{
 			alvo: 'nav-produtos',
-			titulo: 'Buscar produtos',
-			texto: 'Procure no cadastro do Sankhya por descrição, código ou referência do fornecedor.'
+			titulo: 'Produtos e estoque',
+			texto:
+				'Procure o material no cadastro, veja o estoque e os pedidos em andamento, requisite ao almoxarifado, solicite a compra ou cadastre o produto que não existir.'
+		},
+		{
+			alvo: 'nav-compras',
+			titulo: 'Compras',
+			texto:
+				'Consulte pedidos e solicitações de compra do Sankhya, com os itens e o que já foi entregue.'
+		},
+		{
+			alvo: 'modo',
+			titulo: 'Modo de operação',
+			texto:
+				'“Somente leitura”: nada é gravado no Sankhya. O administrador libera a gravação em Configurações, com aviso.'
 		},
 		{
 			alvo: 'nav-conectar',

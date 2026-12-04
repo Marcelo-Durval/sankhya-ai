@@ -10,6 +10,8 @@ export type ConfiguracaoApp = {
 	nome: string;
 	logoUrl: string | null;
 	ambiente: 'sankhya' | 'simulado' | '';
+	/** modo de operação: sem gravação = SOMENTE LEITURA (padrão) */
+	modo: { gravacao: boolean; operacoes: Record<string, boolean> };
 };
 
 export async function carregarConfiguracaoNoEstado(): Promise<void> {
@@ -27,7 +29,8 @@ export async function carregarConfiguracaoNoEstado(): Promise<void> {
 					id: r.id,
 					nome: r.nome_empresa || '',
 					logoUrl: r.logo ? pb.files.getURL(r, r.logo) : null,
-					ambiente: (status?.ambiente as ConfiguracaoApp['ambiente']) ?? ''
+					ambiente: (status?.ambiente as ConfiguracaoApp['ambiente']) ?? '',
+					modo: status?.modo ?? { gravacao: false, operacoes: {} }
 				}
 			: null;
 	} catch {

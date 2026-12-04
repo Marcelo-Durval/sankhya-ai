@@ -52,19 +52,85 @@ type Chamada struct {
 	Corpo   string
 }
 
+// TOPs do simulador. A 500 tem duas versões (a vigente é a de DHALTER mais recente).
+var topsSim = []map[string]string{
+	{"CODTIPOPER": "500", "DESCROPER": "SOLICITACAO DE COMPRA (ANTIGA)", "TIPMOV": "C", "DHALTER": "01/01/2020 08:00:00", "ATIVO": "S"},
+	{"CODTIPOPER": "500", "DESCROPER": "SOLICITACAO DE COMPRA", "TIPMOV": "J", "DHALTER": "10/03/2024 09:30:00", "ATIVO": "S"},
+	{"CODTIPOPER": "501", "DESCROPER": "PEDIDO DE COMPRA", "TIPMOV": "O", "DHALTER": "10/03/2024 09:30:00", "ATIVO": "S"},
+	{"CODTIPOPER": "502", "DESCROPER": "REQUISICAO DE MATERIAL AO ALMOXARIFADO", "TIPMOV": "Q", "DHALTER": "10/03/2024 09:30:00", "ATIVO": "S"},
+	{"CODTIPOPER": "1", "DESCROPER": "OPERACAO DE TESTE", "TIPMOV": "J", "DHALTER": "01/01/2024 00:00:00", "ATIVO": "S"},
+}
+
+var locaisSim = []map[string]string{
+	{"CODLOCAL": "101", "DESCRLOCAL": "ALMOXARIFADO CENTRAL"},
+	{"CODLOCAL": "102", "DESCRLOCAL": "ALMOXARIFADO MANUTENCAO"},
+}
+
+// estoque inicial (TGFEST): CODPROD → local → [estoque, reservado]
+var estoqueSim = []map[string]string{
+	{"CODEMP": "1", "CODPROD": "1001", "CODLOCAL": "101", "CONTROLE": " ", "ESTOQUE": "350", "RESERVADO": "20", "TIPO": "P"},
+	{"CODEMP": "1", "CODPROD": "1001", "CODLOCAL": "102", "CONTROLE": " ", "ESTOQUE": "40", "RESERVADO": "0", "TIPO": "P"},
+	{"CODEMP": "1", "CODPROD": "1003", "CODLOCAL": "101", "CONTROLE": " ", "ESTOQUE": "500", "RESERVADO": "0", "TIPO": "P"},
+	{"CODEMP": "1", "CODPROD": "1004", "CODLOCAL": "101", "CONTROLE": " ", "ESTOQUE": "12", "RESERVADO": "12", "TIPO": "P"},
+	{"CODEMP": "1", "CODPROD": "2001", "CODLOCAL": "101", "CONTROLE": " ", "ESTOQUE": "3", "RESERVADO": "1", "TIPO": "P"},
+	{"CODEMP": "1", "CODPROD": "2003", "CODLOCAL": "102", "CONTROLE": " ", "ESTOQUE": "18", "RESERVADO": "0", "TIPO": "P"},
+	{"CODEMP": "1", "CODPROD": "3001", "CODLOCAL": "101", "CONTROLE": " ", "ESTOQUE": "25", "RESERVADO": "5", "TIPO": "P"},
+	{"CODEMP": "1", "CODPROD": "3003", "CODLOCAL": "101", "CONTROLE": " ", "ESTOQUE": "60", "RESERVADO": "0", "TIPO": "P"},
+	{"CODEMP": "1", "CODPROD": "3002", "CODLOCAL": "101", "CONTROLE": " ", "ESTOQUE": "4", "RESERVADO": "0", "TIPO": "T"},
+}
+
 // Simulado implementa http.RoundTripper.
 type Simulado struct {
 	mu       sync.Mutex
 	notas    map[string]map[string]string
+	itens    []map[string]string
+	produtos []map[string]string
 	proximo  int
+	proxProd int
 	Chamadas []Chamada
 	// Falhar401 faz o próximo serviço responder 401 (testa a renovação do login).
 	Falhar401 bool
 }
 
-// NovoSimulado cria um gateway simulado vazio.
+// NovoSimulado cria um gateway simulado com o catálogo e alguns pedidos de compra de exemplo.
 func NovoSimulado() *Simulado {
-	return &Simulado{notas: map[string]map[string]string{}, proximo: 50001}
+	s := &Simulado{notas: map[string]map[string]string{}, proximo: 50001, proxProd: 5001}
+	for _, p := range catalogoSim {
+		s.produtos = append(s.produtos, p.mapa())
+	}
+	exemplos := []struct {
+		nunota, top, parc, dt, pend string
+		itens                       [][3]string // codprod, qtd, entregue
+	}{
+		{"40001", "501", "10", "05/11/2026", "S", [][3]string{{"1001", "500", "200"}, {"1003", "500", "0"}}},
+		{"40002", "501", "20", "18/11/2026", "S", [][3]string{{"2001", "10", "0"}, {"2003", "30", "0"}}},
+		{"40003", "501", "10", "02/10/2026", "N", [][3]string{{"3001", "20", "20"}}},
+		{"40004", "500", "", "25/11/2026", "S", [][3]string{{"2004", "6", "0"}}},
+		{"40005", "502", "", "01/12/2026", "S", [][3]string{{"3003", "5", "0"}, {"3004", "2", "0"}}},
+	}
+	for _, e := range exemplos {
+		var total float64
+		for i, it := range e.itens {
+			qtd, _ := strconv.ParseFloat(it[1], 64)
+			vlr := 2.5
+			total += qtd * vlr
+			s.itens = append(s.itens, map[string]string{"NUNOTA": e.nunota, "SEQUENCIA": strconv.Itoa(i + 1), "CODPROD": it[0],
+				"QTDNEG": it[1], "QTDENTREGUE": it[2], "CODVOL": s.produto(it[0])["CODVOL"], "VLRUNIT": "2.5",
+				"VLRTOT": strconv.FormatFloat(qtd*vlr, 'f', 2, 64), "PENDENTE": map[bool]string{true: "S", false: "N"}[it[1] != it[2]], "CODLOCALORIG": "101"})
+		}
+		s.notas[e.nunota] = map[string]string{"NUNOTA": e.nunota, "NUMNOTA": "0", "CODTIPOPER": e.top, "CODEMP": "1", "CODPARC": e.parc,
+			"DTNEG": e.dt, "STATUSNOTA": "L", "PENDENTE": e.pend, "VLRNOTA": strconv.FormatFloat(total, 'f', 2, 64)}
+	}
+	return s
+}
+
+func (s *Simulado) produto(cod string) map[string]string {
+	for _, p := range s.produtos {
+		if p["CODPROD"] == cod {
+			return p
+		}
+	}
+	return nil
 }
 
 const bearerSim = "token-simulado"
@@ -97,50 +163,6 @@ func entidades(regs []map[string]string, campos []string) map[string]any {
 	}
 	return map[string]any{"total": strconv.Itoa(len(lista)), "hasMoreResult": "false", "offsetPage": "0",
 		"metadata": map[string]any{"fields": map[string]any{"field": fields}}, "entity": entity}
-}
-
-func filtrar(base []map[string]string, params []map[string]string, texto, iguais []string) []map[string]string {
-	if len(params) == 0 {
-		return base
-	}
-	var likes [][]string
-	var eqs []string
-	for _, p := range params {
-		val := strings.ToUpper(p["$"])
-		if strings.HasPrefix(val, "%") {
-			likes = append(likes, strings.Split(strings.Trim(val, "%"), "%"))
-		} else {
-			eqs = append(eqs, val)
-		}
-	}
-	out := []map[string]string{}
-	for _, r := range base {
-		var sb strings.Builder
-		for _, c := range texto {
-			sb.WriteString(strings.ToUpper(r[c]) + " ")
-		}
-		t := sb.String()
-		okLike := len(likes) > 0
-		for _, partes := range likes {
-			for _, p := range partes {
-				if !strings.Contains(t, p) {
-					okLike = false
-				}
-			}
-		}
-		okEq := false
-		for _, x := range eqs {
-			for _, c := range iguais {
-				if strings.ToUpper(r[c]) == x {
-					okEq = true
-				}
-			}
-		}
-		if okLike || okEq {
-			out = append(out, r)
-		}
-	}
-	return out
 }
 
 // RoundTrip responde como o gateway.
@@ -194,31 +216,46 @@ func (s *Simulado) RoundTrip(req *http.Request) (*http.Response, error) {
 					} `json:"fieldset"`
 				} `json:"entity"`
 				Criteria struct {
-					Parameter []map[string]string `json:"parameter"`
+					Expression map[string]string   `json:"expression"`
+					Parameter  []map[string]string `json:"parameter"`
 				} `json:"criteria"`
 			} `json:"dataSet"`
 		}
 		_ = json.Unmarshal(env.RequestBody, &rb)
 		campos := strings.Split(rb.DataSet.Entity.Fieldset.List, ",")
-		params := rb.DataSet.Criteria.Parameter
 		var base []map[string]string
 		switch rb.DataSet.RootEntity {
 		case "Produto":
-			for _, p := range catalogoSim {
-				base = append(base, p.mapa())
-			}
-			base = filtrar(base, params, []string{"DESCRPROD"}, []string{"CODPROD", "REFERENCIA", "REFFORN"})
+			base = s.produtos
 		case "Parceiro":
-			base = filtrar(parceirosSim, params, []string{"NOMEPARC", "RAZAOSOCIAL"}, []string{"CODPARC", "CGC_CPF"})
+			base = parceirosSim
 		case "CabecalhoNota":
-			for _, p := range params {
-				if n, ok := s.notas[p["$"]]; ok {
-					base = append(base, n)
-				}
+			for _, n := range s.notas {
+				base = append(base, n)
 			}
+			slices.SortFunc(base, func(a, b map[string]string) int { return strings.Compare(a["NUNOTA"], b["NUNOTA"]) })
+		case "ItemNota":
+			base = s.itens
+		case "Estoque":
+			base = estoqueSim
+		case "TipoOperacao":
+			base = topsSim
+		case "LocalFinanceiro":
+			base = locaisSim
 		default:
 			return falha(fmt.Sprintf("Entidade %s não existe no simulador.", rb.DataSet.RootEntity)), nil
 		}
+		cond, err := compilarSim(rb.DataSet.Criteria.Expression["$"], rb.DataSet.Criteria.Parameter)
+		if err != nil {
+			return falha(err.Error()), nil
+		}
+		filtrados := []map[string]string{}
+		for _, r := range base {
+			if cond(r) {
+				filtrados = append(filtrados, r)
+			}
+		}
+		base = filtrados
 		return ok(map[string]any{"entities": entidades(base, campos)}), nil
 
 	case "CACSP.incluirNota":
@@ -231,24 +268,73 @@ func (s *Simulado) RoundTrip(req *http.Request) (*http.Response, error) {
 			} `json:"nota"`
 		}
 		_ = json.Unmarshal(env.RequestBody, &rb)
-		for _, it := range rb.Nota.Itens.Item {
-			cod := fmt.Sprint(it["CODPROD"]["$"])
-			if !slices.ContainsFunc(catalogoSim, func(p produtoSim) bool { return p.CODPROD == cod }) {
-				return falha(fmt.Sprintf("Produto %s não encontrado.", cod)), nil
-			}
-		}
-		nunota := strconv.Itoa(s.proximo)
-		s.proximo++
 		cab := rb.Nota.Cabecalho
-		str := func(k string) string {
-			if x, ok := cab[k]["$"]; ok {
+		str := func(m map[string]map[string]any, k string) string {
+			if x, ok := m[k]["$"]; ok {
 				return fmt.Sprint(x)
 			}
 			return ""
 		}
-		s.notas[nunota] = map[string]string{"NUNOTA": nunota, "NUMNOTA": "0", "CODTIPOPER": str("CODTIPOPER"),
-			"CODPARC": str("CODPARC"), "DTNEG": str("DTNEG"), "STATUSNOTA": "A", "PENDENTE": "S", "VLRNOTA": "0"}
+		if !slices.ContainsFunc(topsSim, func(t map[string]string) bool { return t["CODTIPOPER"] == str(cab, "CODTIPOPER") }) {
+			return falha(fmt.Sprintf("Tipo de operação %s não cadastrado.", str(cab, "CODTIPOPER"))), nil
+		}
+		if str(cab, "TIPMOV") == "" {
+			return falha("Campo TIPMOV obrigatório."), nil
+		}
+		for _, it := range rb.Nota.Itens.Item {
+			if s.produto(str(it, "CODPROD")) == nil {
+				return falha(fmt.Sprintf("Produto %s não encontrado.", str(it, "CODPROD"))), nil
+			}
+		}
+		nunota := strconv.Itoa(s.proximo)
+		s.proximo++
+		var total float64
+		for i, it := range rb.Nota.Itens.Item {
+			qtd, _ := strconv.ParseFloat(str(it, "QTDNEG"), 64)
+			vlr, _ := strconv.ParseFloat(str(it, "VLRUNIT"), 64)
+			total += qtd * vlr
+			s.itens = append(s.itens, map[string]string{"NUNOTA": nunota, "SEQUENCIA": strconv.Itoa(i + 1), "CODPROD": str(it, "CODPROD"),
+				"QTDNEG": str(it, "QTDNEG"), "QTDENTREGUE": "0", "CODVOL": str(it, "CODVOL"), "VLRUNIT": strconv.FormatFloat(vlr, 'f', 2, 64),
+				"VLRTOT": strconv.FormatFloat(qtd*vlr, 'f', 2, 64), "PENDENTE": "S", "CODLOCALORIG": str(it, "CODLOCALORIG")})
+		}
+		s.notas[nunota] = map[string]string{"NUNOTA": nunota, "NUMNOTA": "0", "CODTIPOPER": str(cab, "CODTIPOPER"), "CODEMP": str(cab, "CODEMP"),
+			"CODPARC": str(cab, "CODPARC"), "DTNEG": str(cab, "DTNEG"), "STATUSNOTA": "A", "PENDENTE": "S",
+			"VLRNOTA": strconv.FormatFloat(total, 'f', 2, 64), "CODCENCUS": str(cab, "CODCENCUS"), "OBSERVACAO": str(cab, "OBSERVACAO")}
 		return ok(map[string]any{"pk": map[string]any{"NUNOTA": map[string]string{"$": nunota}}}), nil
+
+	case "DatasetSP.save":
+		var rb struct {
+			EntityName string   `json:"entityName"`
+			Fields     []string `json:"fields"`
+			Records    []struct {
+				PK     map[string]any    `json:"pk"`
+				Values map[string]string `json:"values"`
+			} `json:"records"`
+		}
+		_ = json.Unmarshal(env.RequestBody, &rb)
+		if rb.EntityName != "Produto" {
+			return falha(fmt.Sprintf("Entidade %s não pode ser gravada no simulador.", rb.EntityName)), nil
+		}
+		if len(rb.Records) != 1 || rb.Records[0].PK != nil {
+			return falha("O simulador só inclui um produto por vez."), nil
+		}
+		novo := map[string]string{}
+		for i, f := range rb.Fields {
+			novo[f] = rb.Records[0].Values[strconv.Itoa(i)]
+		}
+		for _, obrig := range []string{"DESCRPROD", "CODVOL", "CODGRUPOPROD"} {
+			if novo[obrig] == "" {
+				return falha("Campo " + obrig + " obrigatório."), nil
+			}
+		}
+		novo["CODPROD"] = strconv.Itoa(s.proxProd)
+		s.proxProd++
+		s.produtos = append(s.produtos, novo)
+		linha := make([]any, len(rb.Fields))
+		for i, f := range rb.Fields {
+			linha[i] = novo[f]
+		}
+		return ok(map[string]any{"result": [][]any{linha}}), nil
 
 	case "DbExplorerSP.executeQuery":
 		rows := [][]any{}

@@ -38,10 +38,23 @@ export const navItems: NavItem[] = [
 	},
 	{
 		href: '/produtos',
-		label: 'Buscar produtos',
+		label: 'Produtos e estoque',
 		curto: 'Produtos',
-		icon: 'search',
+		icon: 'boxes',
 		grupo: 'sankhya'
+	},
+	{
+		href: '/compras',
+		label: 'Compras',
+		icon: 'truck',
+		grupo: 'sankhya'
+	},
+	{
+		href: '/requisicoes',
+		label: 'Requisições',
+		icon: 'package',
+		grupo: 'sankhya',
+		mobile: false
 	},
 	{
 		href: '/conectar',

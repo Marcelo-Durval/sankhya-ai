@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tests"
@@ -170,6 +171,36 @@ func TestStatusConfigEFerramentas(t *testing.T) {
 	if code, _ := a.req("POST", "/api/sankhya/ferramentas/criar_solicitacao_compra", leitor, criar); code != 404 && code != 403 {
 		t.Fatalf("leitor criou solicitação: %d", code)
 	}
+	// a instância nasce em SOMENTE LEITURA: nenhuma escrita, para nenhum papel
+	_, st = a.req("GET", "/api/sankhya/status", oper, nil)
+	if st["modo"].(map[string]any)["somente_leitura"] != true {
+		t.Fatalf("modo inicial: %v", st["modo"])
+	}
+	if code, out := a.req("POST", "/api/sankhya/ferramentas/criar_solicitacao_compra", admin, criar); code != 403 || !strings.Contains(out["message"].(string), "somente leitura") {
+		t.Fatalf("escrita em somente leitura: %d %v", code, out)
+	}
+	_, fl := a.req("GET", "/api/sankhya/ferramentas", admin, nil)
+	if b, _ := json.Marshal(fl); strings.Contains(string(b), "criar_solicitacao_compra") || !strings.Contains(string(b), "consultar_estoque") {
+		t.Fatalf("lista em somente leitura: %s", b)
+	}
+	if code, _ := a.req("POST", "/api/sankhya/config", oper, map[string]any{"modo": map[string]any{"gravacao": true}}); code != 403 {
+		t.Fatalf("operador ligou a gravação: %d", code)
+	}
+	if code, _ := a.req("POST", "/api/sankhya/config", admin, map[string]any{"modo": map[string]any{"gravacao": true, "operacoes": map[string]any{"xpto": true}}}); code != 400 {
+		t.Fatalf("operação desconhecida aceita: %d", code)
+	}
+	if code, _ := a.req("POST", "/api/sankhya/config", admin, map[string]any{"modo": map[string]any{"gravacao": true, "operacoes": map[string]any{"solicitacao_compra": false}}}); code != 200 {
+		t.Fatal("ligar gravação")
+	}
+	if code, _ := a.req("POST", "/api/sankhya/ferramentas/criar_solicitacao_compra", oper, criar); code != 403 {
+		t.Fatalf("operação desligada executou: %d", code)
+	}
+	if code, _ := a.req("POST", "/api/sankhya/config", admin, map[string]any{"modo": map[string]any{"gravacao": true}}); code != 200 {
+		t.Fatal("ligar gravação")
+	}
+	if n, _ := a.app.CountRecords("auditoria", dbx.HashExp{"acao": "modo.gravacao"}); n != 2 {
+		t.Fatalf("mudança de modo não auditada: %d", n)
+	}
 	code, out = a.req("POST", "/api/sankhya/ferramentas/criar_solicitacao_compra", oper, criar)
 	if code != 200 {
 		t.Fatalf("criar: %d %v", code, out)
@@ -282,6 +313,16 @@ func TestOrcamentoComIA(t *testing.T) {
 	if code, _ := a.req("POST", "/api/sankhya/config", admin, map[string]any{"solicitacao": map[string]any{"codtipoper": "500", "codemp": "1"}}); code != 200 {
 		t.Fatal("config TOP")
 	}
+	srv0, _ := anthropicFalsa(t)
+	rotas.OpcoesIA.APIKey = "sk-ant-falsa"
+	rotas.OpcoesIA.ClientOptions = []option.RequestOption{option.WithBaseURL(srv0.URL), option.WithMaxRetries(0)}
+	if code, _ := a.req("POST", "/api/sankhya/orcamentos", oper, map[string]any{"texto": "x", "modo": "criar"}); code != 403 {
+		t.Fatalf("modo criar em somente leitura: %d", code)
+	}
+	rotas.OpcoesIA = rotasZero
+	if code, _ := a.req("POST", "/api/sankhya/config", admin, map[string]any{"modo": map[string]any{"gravacao": true}}); code != 200 {
+		t.Fatal("ligar gravação")
+	}
 
 	if code, out := a.req("POST", "/api/sankhya/orcamentos", oper, map[string]any{"texto": "100 parafusos M8x30"}); code != 400 || !strings.Contains(out["message"].(string), "Anthropic") {
 		t.Fatalf("sem chave da IA: %d %v", code, out)
@@ -342,3 +383,126 @@ func TestOrcamentoComIA(t *testing.T) {
 }
 
 var rotasZero = rotas.OpcoesIA
+
+func TestComprasEstoqueRequisicaoCadastro(t *testing.T) {
+	a := novo(t)
+	admin := a.usuario("admin", "admin", true)
+	oper := a.usuario("oper", "operador", true)
+	leitor := a.usuario("leitor", "leitor", true)
+	res := func(out map[string]any) map[string]any { return out["resultado"].(map[string]any) }
+	exec := func(tok, nome string, args map[string]any, esperado int) map[string]any {
+		t.Helper()
+		code, out := a.req("POST", "/api/sankhya/ferramentas/"+nome, tok, args)
+		if code != esperado {
+			t.Fatalf("%s: %d %v", nome, code, out)
+		}
+		return out
+	}
+
+	// consultas funcionam em somente leitura, mesmo para o leitor
+	e := res(exec(leitor, "consultar_estoque", map[string]any{"codprods": []int{1001, 1002}}, 200))["produtos"].([]any)
+	p1 := e[0].(map[string]any)
+	if p1["disponivel"] != 370.0 || len(p1["locais"].([]any)) != 2 || p1["locais"].([]any)[0].(map[string]any)["local"] != "ALMOXARIFADO CENTRAL" {
+		t.Fatalf("estoque 1001: %v", p1)
+	}
+	if e[1].(map[string]any)["disponivel"] != 0.0 {
+		t.Fatalf("estoque 1002: %v", e[1])
+	}
+	if p := res(exec(leitor, "consultar_estoque", map[string]any{"codprods": []int{1001}, "codlocal": 102}, 200))["produtos"].([]any)[0].(map[string]any); p["disponivel"] != 40.0 {
+		t.Fatalf("estoque por local: %v", p)
+	}
+	exec(leitor, "listar_pedidos_compra", map[string]any{}, 502) // sem TOPs configuradas
+
+	code, out := a.req("POST", "/api/sankhya/config", admin, map[string]any{
+		"compras":     map[string]any{"tops_pedido": "501, 501 x", "tops_solicitacao": ""},
+		"solicitacao": map[string]any{"codtipoper": "500"},
+		"requisicao":  map[string]any{"codtipoper": "502", "codlocalorig": "101", "codemp": "1"},
+		"cadastro":    map[string]any{"codgrupoprod": "10", "codvol": "un", "extras": map[string]any{"origprod": "0"}},
+	})
+	if code != 200 {
+		t.Fatalf("config compras: %d %v", code, out)
+	}
+	if code, _ := a.req("POST", "/api/sankhya/config", admin, map[string]any{"cadastro": map[string]any{"extras": map[string]any{"CODPROD": "1"}}}); code != 400 {
+		t.Fatalf("extra proibido aceito: %d", code)
+	}
+	_, st := a.req("GET", "/api/sankhya/status", admin, nil)
+	if st["compras"].(map[string]any)["tops_pedido"] != "501" || st["cadastro"].(map[string]any)["codvol"] != "UN" {
+		t.Fatalf("status compras/cadastro: %v %v", st["compras"], st["cadastro"])
+	}
+
+	ped := res(exec(leitor, "listar_pedidos_compra", map[string]any{}, 200))
+	notas := ped["notas"].([]any)
+	if len(notas) != 3 || notas[0].(map[string]any)["NUNOTA"] != "40003" && notas[0].(map[string]any)["NUNOTA"] != "40002" {
+		t.Fatalf("pedidos: %v", ped)
+	}
+	if notas[0].(map[string]any)["NOMEPARC"] == "" {
+		t.Fatalf("pedido sem nome do parceiro: %v", notas[0])
+	}
+	cont := func(args map[string]any) int {
+		return len(res(exec(leitor, "listar_pedidos_compra", args, 200))["notas"].([]any))
+	}
+	if n := cont(map[string]any{"codprod": 1003}); n != 1 {
+		t.Fatalf("pedidos com 1003: %d", n)
+	}
+	if n := cont(map[string]any{"somente_pendentes": true}); n != 2 {
+		t.Fatalf("pedidos pendentes: %d", n)
+	}
+	if n := cont(map[string]any{"data_inicial": "01/11/2026", "codparc": 10}); n != 1 {
+		t.Fatalf("pedidos por data/parceiro: %d", n)
+	}
+	exec(leitor, "listar_pedidos_compra", map[string]any{"data_inicial": "2026-11-01"}, 502)
+
+	nota := res(exec(leitor, "consultar_nota", map[string]any{"nunota": 40001}, 200))
+	itens := nota["itens"].([]any)
+	if len(itens) != 2 || itens[0].(map[string]any)["DESCRPROD"] != "PARAFUSO SEXTAVADO ZINCADO M8 X 30" || nota["TIPMOV"] != "O" {
+		t.Fatalf("nota 40001: %v", nota)
+	}
+
+	// TOPs conferidas: a 500 vale pela versão mais recente
+	code, out = a.req("POST", "/api/sankhya/tops", admin, map[string]any{"tops": []string{"500", "502", "999"}})
+	tops := out["tops"].([]any)
+	if code != 200 || tops[0].(map[string]any)["tipmov"] != "J" || tops[1].(map[string]any)["tipmov"] != "Q" || tops[2].(map[string]any)["existe"] != false {
+		t.Fatalf("tops: %d %v", code, out)
+	}
+	if code, _ := a.req("POST", "/api/sankhya/tops", oper, map[string]any{"tops": []string{"500"}}); code != 403 {
+		t.Fatalf("operador conferiu TOPs: %d", code)
+	}
+
+	// escritas: bloqueadas até o admin ligar a gravação
+	req := map[string]any{"itens": []any{map[string]any{"codprod": 3003, "quantidade": 2}}, "observacao": "Manutenção"}
+	exec(oper, "requisitar_material", req, 403)
+	exec(oper, "cadastrar_produto", map[string]any{"descricao": "fita isolante 19mm"}, 403)
+	if code, _ := a.req("POST", "/api/sankhya/config", admin, map[string]any{"modo": map[string]any{"gravacao": true}}); code != 200 {
+		t.Fatal("ligar gravação")
+	}
+	exec(leitor, "requisitar_material", req, 403)
+	r := res(exec(oper, "requisitar_material", req, 200))
+	if r["nunota"] == nil || !strings.Contains(r["situacao"].(string), "atendimento") {
+		t.Fatalf("requisição: %v", r)
+	}
+	reqs := res(exec(leitor, "listar_requisicoes", map[string]any{}, 200))["notas"].([]any)
+	if len(reqs) != 2 || reqs[0].(map[string]any)["NUNOTA"] != r["nunota"] {
+		t.Fatalf("requisições: %v", reqs)
+	}
+	nr := res(exec(leitor, "consultar_nota", map[string]any{"nunota": r["nunota"]}, 200))
+	if it := nr["itens"].([]any)[0].(map[string]any); it["CODLOCALORIG"] != "101" {
+		t.Fatalf("requisição sem o local do almoxarifado: %v", nr)
+	}
+
+	c := res(exec(oper, "cadastrar_produto", map[string]any{"descricao": "fita isolante  19mm", "marca": "3m"}, 200))
+	if c["cadastrado"] != true || c["codprod"] != "5001" || c["descricao"] != "FITA ISOLANTE 19MM" {
+		t.Fatalf("cadastro: %v", c)
+	}
+	if c := res(exec(oper, "cadastrar_produto", map[string]any{"descricao": "Fita isolante 19mm"}, 200)); c["cadastrado"] != false {
+		t.Fatalf("duplicado cadastrado: %v", c)
+	}
+	exec(oper, "cadastrar_produto", map[string]any{"descricao": " "}, 502)
+	b := res(exec(leitor, "buscar_produtos", map[string]any{"termo": "fita isolante"}, 200))["produtos"].([]any)
+	if len(b) != 1 || b[0].(map[string]any)["CODPROD"] != "5001" {
+		t.Fatalf("produto cadastrado não aparece na busca: %v", b)
+	}
+	exec(oper, "criar_solicitacao_compra", map[string]any{"itens": []any{map[string]any{"codprod": 5001, "quantidade": 3}}}, 200)
+	if n, _ := a.app.CountRecords("auditoria", dbx.HashExp{"acao": "cadastrar_produto"}); n != 3 {
+		t.Fatalf("cadastros auditados: %d", n)
+	}
+}

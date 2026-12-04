@@ -8,20 +8,23 @@
 	import { toast } from '$lib/services/toast';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import UsuariosAdmin from '$lib/components/UsuariosAdmin.svelte';
+	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+	import { OPERACOES } from '$lib/sankhya';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
 
 	const ABAS = [
 		['empresa', 'Empresa'],
+		['modo', 'Modo de operação'],
 		['sankhya', 'Conexão Sankhya'],
-		['solicitacao', 'Solicitação de compra'],
+		['compras', 'Compras e almoxarifado'],
 		['ia', 'IA'],
 		['equipe', 'Equipe']
 	] as const;
-	const aba = $derived(
-		ABAS.some(([k]) => k === page.url.searchParams.get('aba'))
-			? page.url.searchParams.get('aba')!
-			: 'empresa'
-	);
+	const aba = $derived.by(() => {
+		const q = page.url.searchParams.get('aba');
+		if (q === 'solicitacao') return 'compras'; // endereço antigo
+		return ABAS.some(([k]) => k === q) ? q! : 'empresa';
+	});
 	const irPara = (k: string) => goto(`?aba=${k}`, { replaceState: true, noScroll: true });
 
 	type Status = {
@@ -34,6 +37,15 @@
 			usuario: string;
 		};
 		solicitacao: Record<string, string>;
+		requisicao: Record<string, string>;
+		cadastro: {
+			codgrupoprod?: string;
+			codvol?: string;
+			usoprod?: string;
+			extras?: Record<string, string>;
+		};
+		compras: { tops_pedido?: string; tops_solicitacao?: string; tops_requisicao?: string };
+		modo: { gravacao: boolean; operacoes: Record<string, boolean> };
 		segredos: Record<string, boolean>;
 		ia: { configurada: boolean; modelo: string; esforco: string };
 		permitir_sql: boolean;
@@ -75,6 +87,45 @@
 		['codlocalorig', 'Local (CODLOCALORIG)', '']
 	] as const;
 	let sol = $state<Record<string, string>>({});
+	const CAMPOS_REQ = [
+		[
+			'codtipoper',
+			'TOP da requisição de material',
+			'A TOP de “Requisição” do almoxarifado no seu Sankhya.',
+			true
+		],
+		['codlocalorig', 'Local do almoxarifado (CODLOCALORIG)', 'De onde o material sai.', true],
+		['codemp', 'Empresa (CODEMP)', '', false],
+		[
+			'codcencus',
+			'Centro de resultado padrão (CODCENCUS)',
+			'Quem consome; pode ser informado em cada requisição.',
+			false
+		],
+		['codnat', 'Natureza (CODNAT)', '', false],
+		['codparc', 'Parceiro (CODPARC)', 'Se a TOP exigir (ex.: a própria empresa).', false],
+		['codtipvenda', 'Tipo de negociação (CODTIPVENDA)', '', false],
+		['codvend', 'Requisitante/vendedor (CODVEND)', '', false]
+	] as const;
+	let req = $state<Record<string, string>>({});
+	let compras = $state({ tops_pedido: '', tops_solicitacao: '', tops_requisicao: '' });
+	let cadastro = $state({ codgrupoprod: '', codvol: '', usoprod: '' });
+	let extrasTexto = $state('');
+	type TopConferida = {
+		codtipoper: string;
+		existe?: boolean;
+		descricao?: string;
+		tipmov?: string;
+		erro?: string;
+	};
+	let conferidas = $state<TopConferida[] | null>(null);
+	let conferindo = $state(false);
+
+	// modo de operação
+	let modoGravacao = $state(false);
+	let operacoes = $state<Record<string, boolean>>({});
+	let confirmarGravacao = $state(false);
+	let entendi = $state(false);
 
 	// ia
 	let ia = $state({ modelo: 'claude-opus-5-5', esforco: 'medium' });
@@ -104,6 +155,14 @@
 		st = s;
 		conexao = { ...conexao, ...s.conexao };
 		sol = { ...s.solicitacao };
+		req = { ...s.requisicao };
+		compras = { tops_pedido: '', tops_solicitacao: '', tops_requisicao: '', ...s.compras };
+		cadastro = { codgrupoprod: '', codvol: '', usoprod: '', ...s.cadastro };
+		extrasTexto = Object.entries(s.cadastro?.extras ?? {})
+			.map(([k, v]) => `${k}=${v}`)
+			.join('\n');
+		modoGravacao = s.modo.gravacao;
+		operacoes = { ...s.modo.operacoes };
 		ia = { modelo: s.ia.modelo, esforco: s.ia.esforco };
 	}
 
@@ -189,9 +248,61 @@
 		}
 	}
 
-	async function salvarSolicitacao(ev: SubmitEvent) {
+	async function salvarCompras(ev: SubmitEvent) {
 		ev.preventDefault();
-		await enviar({ solicitacao: sol }, 'Padrões da solicitação salvos.');
+		const extras: Record<string, string> = {};
+		for (const linha of extrasTexto.split('\n')) {
+			const i = linha.indexOf('=');
+			if (i > 0) extras[linha.slice(0, i).trim()] = linha.slice(i + 1).trim();
+		}
+		await enviar(
+			{ solicitacao: sol, requisicao: req, compras, cadastro: { ...cadastro, extras } },
+			'Compras e almoxarifado salvos.'
+		);
+	}
+
+	async function conferirTops() {
+		const tops = [
+			sol.codtipoper,
+			req.codtipoper,
+			compras.tops_pedido,
+			compras.tops_solicitacao,
+			compras.tops_requisicao
+		]
+			.join(',')
+			.split(/[\s,;]+/)
+			.filter((t) => /^\d+$/.test(t));
+		if (!tops.length) {
+			toast('Preencha ao menos uma TOP.', 'warning');
+			return;
+		}
+		conferindo = true;
+		try {
+			const r = await pb.send<{ tops: TopConferida[] }>('/api/sankhya/tops', {
+				method: 'POST',
+				body: { tops: [...new Set(tops)] }
+			});
+			conferidas = r.tops;
+		} catch (e) {
+			toast(erroMsg(e), 'error', 8000);
+		} finally {
+			conferindo = false;
+		}
+	}
+
+	async function salvarModo(gravacao: boolean, msg: string) {
+		const ok = await enviar({ modo: { gravacao, operacoes } }, msg);
+		if (ok) confirmarGravacao = false;
+	}
+
+	function escolherModo(gravacao: boolean) {
+		if (gravacao === st?.modo.gravacao) return;
+		if (gravacao) {
+			entendi = false;
+			confirmarGravacao = true;
+		} else {
+			salvarModo(false, 'Modo somente leitura ativado: nada será gravado no Sankhya.');
+		}
 	}
 
 	async function salvarIA(ev: SubmitEvent) {
@@ -217,7 +328,7 @@
 
 <PageHeader
 	title="Configurações"
-	subtitle="Empresa, conexão com o Sankhya, padrões da solicitação de compra, IA e equipe."
+	subtitle="Empresa, modo de operação, conexão com o Sankhya, compras e almoxarifado, IA e equipe."
 />
 
 <div class="abas flex-nowrap overflow-x-auto" role="tablist" aria-label="Seções">
@@ -382,26 +493,245 @@
 					</div>
 				{/if}
 			</form>
-		{:else if aba === 'solicitacao'}
-			<form class="card card-pad grid gap-4" onsubmit={salvarSolicitacao}>
+		{:else if aba === 'modo'}
+			<div class="card card-pad grid gap-4">
 				<div>
-					<h2 class="heading text-[16px] font-bold">Padrões da solicitação de compra</h2>
+					<h2 class="heading text-[16px] font-bold">O que a aplicação pode fazer no Sankhya</h2>
 					<p class="field-hint">
-						Usados no cabeçalho da nota que a IA cria. A nota fica pendente de liberação: esta
-						aplicação nunca confirma nem libera.
+						Vale para todos os caminhos: telas, IA dos orçamentos, Claude conectado (MCP) e API.
+						Consultas (produtos, estoque, solicitações, pedidos, requisições) funcionam sempre.
 					</p>
 				</div>
-				<div class="grid gap-4 sm:grid-cols-2">
-					{#each CAMPOS_SOL as [k, rotulo, dica] (k)}
-						<label class="block">
-							<span class="field-label"
-								>{rotulo}{#if k === 'codtipoper'}<span class="text-red"> *</span>{/if}</span
+				<div class="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Modo de operação">
+					<button
+						type="button"
+						role="radio"
+						aria-checked={!modoGravacao}
+						class="rounded-xl border p-4 text-left transition"
+						style={!modoGravacao
+							? 'border-color: rgba(var(--teal-rgb), .6); background: rgba(var(--teal-rgb), .07)'
+							: 'border-color: var(--border)'}
+						disabled={salvando}
+						onclick={() => escolherModo(false)}
+					>
+						<div class="flex items-center gap-2 font-semibold">
+							<Icon nome="lock" size={16} /> Somente leitura
+							<span class="ml-auto text-[11.5px] font-medium text-teal-text">Recomendado</span>
+						</div>
+						<p class="mt-1.5 text-[13px] text-fg-muted">
+							Só consulta. Nada é criado nem alterado no Sankhya, por ninguém, nem pela IA.
+						</p>
+					</button>
+					<button
+						type="button"
+						role="radio"
+						aria-checked={modoGravacao}
+						class="rounded-xl border p-4 text-left transition"
+						style={modoGravacao
+							? 'border-color: rgba(var(--red-rgb), .6); background: rgba(var(--red-rgb), .07)'
+							: 'border-color: var(--border)'}
+						disabled={salvando}
+						onclick={() => escolherModo(true)}
+					>
+						<div class="flex items-center gap-2 font-semibold">
+							<Icon nome="pencil" size={16} /> Permitir gravação
+							<span class="ml-auto text-[11.5px] font-medium" style="color: var(--red)"
+								><Icon nome="alert" size={12} /> Atenção</span
 							>
-							<input class="input num" inputmode="numeric" pattern="[0-9]*" bind:value={sol[k]} />
-							{#if dica}<span class="field-hint">{dica}</span>{/if}
-						</label>
-					{/each}
+						</div>
+						<p class="mt-1.5 text-[13px] text-fg-muted">
+							Operadores e administradores (e a IA, quando pedirem) podem lançar solicitações,
+							requisições e cadastrar produtos no Sankhya.
+						</p>
+					</button>
 				</div>
+
+				{#if modoGravacao}
+					<div class="grid gap-2 rounded-xl border border-line-soft p-4">
+						<div class="text-[13.5px] font-semibold">Operações liberadas</div>
+						{#each OPERACOES as [k, rotulo, dica] (k)}
+							<label class="flex items-start gap-2.5 text-[13.5px]">
+								<input
+									type="checkbox"
+									class="mt-0.5"
+									checked={operacoes[k] !== false}
+									onchange={(e) => (operacoes[k] = e.currentTarget.checked)}
+								/>
+								<span>{rotulo}<span class="block text-[12px] text-fg-dim">{dica}</span></span>
+							</label>
+						{/each}
+						<p class="field-hint">
+							Nada é confirmado nem liberado automaticamente: as notas ficam pendentes para uma
+							pessoa liberar no Sankhya.
+						</p>
+						<div class="flex justify-end">
+							<button
+								class="btn btn-sm"
+								disabled={salvando}
+								onclick={() => salvarModo(true, 'Operações atualizadas.')}>Salvar operações</button
+							>
+						</div>
+					</div>
+				{/if}
+				<p class="field-hint">Toda mudança de modo fica registrada no Histórico.</p>
+			</div>
+
+			<ConfirmDialog
+				bind:open={confirmarGravacao}
+				title="Permitir gravação no Sankhya?"
+				text="A partir de agora a aplicação poderá CRIAR registros no ERP de verdade: solicitações de compra, requisições ao almoxarifado e cadastros de produto. Isso vale para as telas, para a IA dos orçamentos, para o Claude conectado (MCP) e para as chaves de API com papel operador. As permissões finais são as do usuário integrador do Sankhya."
+				confirmLabel="Permitir gravação"
+				danger
+				loading={salvando}
+				disabled={!entendi}
+				onconfirm={() =>
+					salvarModo(true, 'Gravação liberada. Confira as operações permitidas abaixo.')}
+			>
+				<ul class="mt-3 list-disc pl-5 text-[13px] text-fg-muted">
+					<li>Nada é confirmado nem liberado: as notas ficam pendentes no Sankhya.</li>
+					<li>Teste antes no sandbox ou no modo simulado.</li>
+					<li>Você pode voltar para “Somente leitura” a qualquer momento.</li>
+				</ul>
+				<label class="mt-4 flex items-start gap-2 text-[13.5px] font-medium">
+					<input type="checkbox" class="mt-0.5" bind:checked={entendi} />
+					Entendi que a aplicação vai gravar no Sankhya da empresa.
+				</label>
+			</ConfirmDialog>
+		{:else if aba === 'compras'}
+			<form class="grid gap-5" onsubmit={salvarCompras}>
+				<section class="card card-pad grid gap-4">
+					<div>
+						<h2 class="heading text-[16px] font-bold">Solicitação de compra</h2>
+						<p class="field-hint">
+							Cabeçalho da nota criada pela tela, pela IA e pelo Claude. Fica pendente de liberação.
+						</p>
+					</div>
+					<div class="grid gap-4 sm:grid-cols-2">
+						{#each CAMPOS_SOL as [k, rotulo, dica] (k)}
+							<label class="block">
+								<span class="field-label"
+									>{rotulo}{#if k === 'codtipoper'}<span class="text-red"> *</span>{/if}</span
+								>
+								<input class="input num" inputmode="numeric" pattern="[0-9]*" bind:value={sol[k]} />
+								{#if dica}<span class="field-hint">{dica}</span>{/if}
+							</label>
+						{/each}
+					</div>
+				</section>
+
+				<section class="card card-pad grid gap-4">
+					<div>
+						<h2 class="heading text-[16px] font-bold">Requisição ao almoxarifado</h2>
+						<p class="field-hint">
+							Nota de requisição de material, saindo do local do almoxarifado. Fica pendente de
+							atendimento: a aplicação não baixa estoque.
+						</p>
+					</div>
+					<div class="grid gap-4 sm:grid-cols-2">
+						{#each CAMPOS_REQ as [k, rotulo, dica, obrig] (k)}
+							<label class="block">
+								<span class="field-label"
+									>{rotulo}{#if obrig}<span class="text-red"> *</span>{/if}</span
+								>
+								<input class="input num" inputmode="numeric" pattern="[0-9]*" bind:value={req[k]} />
+								{#if dica}<span class="field-hint">{dica}</span>{/if}
+							</label>
+						{/each}
+					</div>
+				</section>
+
+				<section class="card card-pad grid gap-4">
+					<div>
+						<h2 class="heading text-[16px] font-bold">TOPs das consultas</h2>
+						<p class="field-hint">
+							Quais TOPs aparecem em cada lista. Separe por vírgula. As TOPs de criação acima já
+							entram nas listas de solicitações e requisições.
+						</p>
+					</div>
+					<label class="block">
+						<span class="field-label">Pedidos de compra<span class="text-red"> *</span></span>
+						<input class="input" bind:value={compras.tops_pedido} placeholder="Ex.: 1301, 1302" />
+					</label>
+					<div class="grid gap-4 sm:grid-cols-2">
+						<label class="block">
+							<span class="field-label">Outras TOPs de solicitação</span>
+							<input class="input" bind:value={compras.tops_solicitacao} />
+						</label>
+						<label class="block">
+							<span class="field-label">Outras TOPs de requisição</span>
+							<input class="input" bind:value={compras.tops_requisicao} />
+						</label>
+					</div>
+					<div class="flex flex-wrap items-center gap-2">
+						<button
+							type="button"
+							class="btn btn-ghost btn-sm"
+							onclick={conferirTops}
+							disabled={conferindo}
+						>
+							{#if conferindo}<Icon nome="loader" size={14} class="spin" />{:else}<Icon
+									nome="check-check"
+									size={14}
+								/>{/if} Conferir TOPs no Sankhya
+						</button>
+						<span class="field-hint">Confere o que está digitado (sem precisar salvar).</span>
+					</div>
+					{#if conferidas}
+						<div class="overflow-x-auto rounded-lg border border-line-soft">
+							<table class="table">
+								<thead><tr><th>TOP</th><th>Descrição</th><th>TIPMOV</th></tr></thead>
+								<tbody>
+									{#each conferidas as t (t.codtipoper)}
+										<tr>
+											<td class="mono">{t.codtipoper}</td>
+											<td>
+												{#if t.erro}<span class="text-red">{t.erro}</span>
+												{:else if !t.existe}<span class="text-red">não existe no Sankhya</span>
+												{:else}{t.descricao}{/if}
+											</td>
+											<td class="mono">{t.tipmov ?? ''}</td>
+										</tr>
+									{/each}
+								</tbody>
+							</table>
+						</div>
+					{/if}
+				</section>
+
+				<section class="card card-pad grid gap-4">
+					<div>
+						<h2 class="heading text-[16px] font-bold">Cadastro de produto</h2>
+						<p class="field-hint">
+							Valores usados quando um produto novo é cadastrado pela aplicação.
+						</p>
+					</div>
+					<div class="grid gap-4 sm:grid-cols-3">
+						<label class="block">
+							<span class="field-label">Grupo (CODGRUPOPROD)<span class="text-red"> *</span></span>
+							<input class="input num" inputmode="numeric" bind:value={cadastro.codgrupoprod} />
+						</label>
+						<label class="block">
+							<span class="field-label">Unidade padrão (CODVOL)</span>
+							<input class="input" bind:value={cadastro.codvol} maxlength="6" placeholder="UN" />
+						</label>
+						<label class="block">
+							<span class="field-label">Uso (USOPROD)</span>
+							<input class="input" bind:value={cadastro.usoprod} maxlength="1" placeholder="C" />
+							<span class="field-hint">C = consumo, R = revenda…</span>
+						</label>
+					</div>
+					<label class="block">
+						<span class="field-label">Campos obrigatórios extras</span>
+						<textarea
+							class="input mono min-h-[80px]"
+							bind:value={extrasTexto}
+							placeholder={'ORIGPROD=0\nAD_CAMPO=valor'}></textarea>
+						<span class="field-hint"
+							>Um por linha, no formato CAMPO=valor, para os campos que o seu Sankhya exige no
+							cadastro.</span
+						>
+					</label>
+				</section>
 				<div class="flex justify-end"><button class="btn" disabled={salvando}>Salvar</button></div>
 			</form>
 		{:else if aba === 'ia'}

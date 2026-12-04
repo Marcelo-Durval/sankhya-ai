@@ -35,14 +35,18 @@ O administrador então:
 
 1. **Configurações → Conexão Sankhya**: URL do gateway, Client ID, Client secret e X-Token (ou o
    login legado), salva e clica **Testar conexão**.
-2. **Configurações → Solicitação de compra**: a **TOP** da solicitação (obrigatória) e os demais
-   padrões do cabeçalho (empresa, centro de resultado, natureza…).
+2. **Configurações → Compras e almoxarifado**: TOP e padrões da solicitação de compra, TOP e local
+   do almoxarifado da requisição, TOPs dos pedidos de compra (consulta) e grupo/unidade do cadastro
+   de produto; **Conferir TOPs** confere tudo no Sankhya.
 3. **Configurações → IA**: a chave da API da Anthropic (ou `ANTHROPIC_API_KEY` no `.env`).
-4. **Configurações → Equipe**: cria os usuários (operador cria solicitações; leitor só consulta).
-5. Opcional, **Conectar ao Claude**: gera chaves para ligar o Claude (conector MCP) ou outra
+4. **Configurações → Equipe**: cria os usuários (operador grava; leitor só consulta).
+5. **Configurações → Modo de operação**: a instância nasce em **somente leitura**. Quando tudo
+   estiver conferido, libera a gravação (com aviso) e escolhe as operações permitidas.
+6. Opcional, **Conectar ao Claude**: gera chaves para ligar o Claude (conector MCP) ou outra
    ferramenta (API REST) direto nas funções.
 
 ## Critério de aceite
 
 Vender uma instância de teste pelo Hub e ver: **venda → instância no ar → login do cliente por
-usuário → orçamento processado → solicitação criada (pendente) no Sankhya simulado**.
+usuário → consulta de produto e estoque → gravação liberada → requisição e solicitação criadas
+(pendentes) no Sankhya simulado**.

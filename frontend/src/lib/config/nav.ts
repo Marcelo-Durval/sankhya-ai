@@ -31,8 +31,8 @@ export const ROTULOS_GRUPO: Record<Grupo, string> = {
 export const navItems: NavItem[] = [
 	{
 		href: '/',
-		label: 'Orçamentos com IA',
-		curto: 'Orçamentos',
+		label: 'Converse com a IA',
+		curto: 'IA',
 		icon: 'sparkles',
 		grupo: 'principal'
 	},

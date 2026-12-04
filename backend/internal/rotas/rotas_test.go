@@ -17,6 +17,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tests"
 
+	"github.com/Marcelo-Durval/sankhya-ai/internal/config"
 	"github.com/Marcelo-Durval/sankhya-ai/internal/rotas"
 	_ "github.com/Marcelo-Durval/sankhya-ai/migrations"
 )
@@ -31,6 +32,7 @@ func novo(t *testing.T) *ambiente {
 	t.Helper()
 	t.Setenv("SANKHYA_MASTER_KEY", "chave-de-teste")
 	t.Setenv("ANTHROPIC_API_KEY", "")
+	config.ReiniciarSimulador()
 	app, err := tests.NewTestAppWithConfig(core.BaseAppConfig{DataDir: t.TempDir(), EncryptionEnv: "pb_test_env"})
 	if err != nil {
 		t.Fatal(err)

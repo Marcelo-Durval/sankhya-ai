@@ -5,9 +5,9 @@ export const tourGeral: Tour = {
 	passos: [
 		{
 			alvo: 'nav-home',
-			titulo: 'Orçamentos com IA',
+			titulo: 'Converse com a IA',
 			texto:
-				'Cole o texto ou envie o PDF/foto do orçamento. A IA acha os códigos dos produtos no Sankhya e, se você pedir, já cria a solicitação de compra pendente de liberação.'
+				'Peça em linguagem normal (ou mande a foto/PDF de um orçamento): a IA consulta cadastro, estoque, pedidos e solicitações no Sankhya e lança requisições ou solicitações depois que você confirmar.'
 		},
 		{
 			alvo: 'nav-produtos',

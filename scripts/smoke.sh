@@ -38,9 +38,25 @@ class H(BaseHTTPRequestHandler):
                 raise SystemExit("ferramenta falhou: %s" % erros)
             c = [{"type": "text", "text": "1 item.\n```json\n{\"itens\":[{\"item_orcamento\":\"100 PARAFUSO M8X30\",\"quantidade\":100,\"codprod\":1001,\"confianca\":\"alta\"}]}\n```"}]
             stop = "end_turn"
-        out = json.dumps({"id": "m", "type": "message", "role": "assistant", "model": b['model'], "content": c,
-                          "stop_reason": stop, "usage": {"input_tokens": 10, "output_tokens": 5}}).encode()
-        self.send_response(200); self.send_header('Content-Type', 'application/json')
+        if b.get('stream'):  # conversa: mesma resposta em SSE
+            evs = [("message_start", {"message": {"id": "m", "type": "message", "role": "assistant", "model": b['model'],
+                    "content": [], "stop_reason": None, "usage": {"input_tokens": 10, "output_tokens": 0}}})]
+            for i, x in enumerate(c):
+                if x["type"] == "text":
+                    evs += [("content_block_start", {"index": i, "content_block": {"type": "text", "text": ""}}),
+                            ("content_block_delta", {"index": i, "delta": {"type": "text_delta", "text": x["text"]}})]
+                else:
+                    evs += [("content_block_start", {"index": i, "content_block": dict(x, input={})}),
+                            ("content_block_delta", {"index": i, "delta": {"type": "input_json_delta", "partial_json": json.dumps(x["input"])}})]
+                evs.append(("content_block_stop", {"index": i}))
+            evs += [("message_delta", {"delta": {"stop_reason": stop}, "usage": {"output_tokens": 5}}), ("message_stop", {})]
+            out = "".join("event: %s\ndata: %s\n\n" % (t, json.dumps(dict(d, type=t))) for t, d in evs).encode()
+            ctype = 'text/event-stream'
+        else:
+            out = json.dumps({"id": "m", "type": "message", "role": "assistant", "model": b['model'], "content": c,
+                              "stop_reason": stop, "usage": {"input_tokens": 10, "output_tokens": 5}}).encode()
+            ctype = 'application/json'
+        self.send_response(200); self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(out))); self.end_headers(); self.wfile.write(out)
     def log_message(self, *a): pass
 HTTPServer(('127.0.0.1', 18291), H).serve_forever()
@@ -106,6 +122,17 @@ R=$(curl -s -X POST "$URL/api/sankhya/orcamentos?aguardar=1" -H "Authorization: 
   -F "arquivo=@-;filename=orcamento.txt;type=text/plain" <<<"100 PARAFUSO M8")
 [ "$(echo "$R" | j "d['status']")" = "concluido" ] || falha "orçamento com arquivo: $R"
 echo "ok: orçamento com arquivo (modo buscar)"
+
+chat() { curl -s -N -X POST "$URL/api/sankhya/chat" -H "Authorization: $TOKEN" "$@"; }
+R=$(chat -F "texto=preciso de 100 parafusos M8")
+echo "$R" | grep -q '"tipo":"confirmar"' || falha "conversa não pediu confirmação antes de gravar: $R"
+CONV=$(echo "$R" | grep -o '"conversa":"[a-z0-9]*"' | head -1 | cut -d'"' -f4); [ -n "$CONV" ] || falha "conversa sem id: $R"
+R=$(chat -F "conversa=$CONV" -F "confirmar=sim")
+echo "$R" | grep -q '"tipo":"fim"' || falha "confirmação na conversa: $R"
+R=$(api GET "/api/collections/conversas/records/$CONV")
+[ "$(echo "$R" | j "d['status']")" = "pronto" ] || falha "conversa depois de confirmar: $R"
+echo "$R" | grep -q 'nunota' || falha "conversa sem o NUNOTA gravado: $R"
+echo "ok: conversa com a IA (stream, confirmação antes de gravar)"
 
 R=$(api POST /api/sankhya/chaves '{"nome":"smoke","papel":"leitor"}'); CHAVE=$(echo "$R" | j "d['valor']")
 [ -n "$CHAVE" ] || falha "criar chave: $R"

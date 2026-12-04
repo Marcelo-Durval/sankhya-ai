@@ -223,6 +223,13 @@ var cache struct {
 	simulado *sankhya.Simulado
 }
 
+// ReiniciarSimulador descarta o gateway simulado e o cliente em cache (testes).
+func ReiniciarSimulador() {
+	cache.Lock()
+	defer cache.Unlock()
+	cache.simulado, cache.cliente, cache.chave = nil, nil, ""
+}
+
 // Simulador devolve o gateway simulado da instância (o mesmo entre chamadas).
 func Simulador() *sankhya.Simulado {
 	cache.Lock()

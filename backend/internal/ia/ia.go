@@ -105,7 +105,35 @@ var tiposImagem = map[string]anthropic.BetaBase64ImageSourceMediaType{
 // MontarConteudo converte texto/arquivo nos blocos da mensagem do usuário.
 func MontarConteudo(e Entrada) ([]anthropic.BetaContentBlockParamUnion, error) {
 	var blocos []anthropic.BetaContentBlockParamUnion
-	if a := e.Arquivo; a != nil && len(a.Dados) > 0 {
+	if e.Arquivo != nil {
+		bs, err := blocosArquivo(e.Arquivo)
+		if err != nil {
+			return nil, err
+		}
+		blocos = append(blocos, bs...)
+	}
+	if t := strings.TrimSpace(e.Texto); t != "" {
+		blocos = append(blocos, anthropic.NewBetaTextBlock("Orçamento:\n\n"+t))
+	}
+	if len(blocos) == 0 {
+		return nil, &ErroEntrada{"Envie o texto do orçamento ou um arquivo."}
+	}
+	if i := strings.TrimSpace(e.Instrucoes); i != "" {
+		blocos = append(blocos, anthropic.NewBetaTextBlock("Instruções adicionais do usuário: "+i))
+	}
+	return blocos, nil
+}
+
+// ValidarArquivo confere se o formato do anexo é aceito.
+func ValidarArquivo(a *Arquivo) error {
+	_, err := blocosArquivo(a)
+	return err
+}
+
+// blocosArquivo converte um anexo (PDF, imagem, texto/CSV) em blocos da API.
+func blocosArquivo(a *Arquivo) ([]anthropic.BetaContentBlockParamUnion, error) {
+	var blocos []anthropic.BetaContentBlockParamUnion
+	if a != nil && len(a.Dados) > 0 {
 		tipo := strings.ToLower(strings.TrimSpace(strings.Split(a.Tipo, ";")[0]))
 		nome := strings.ToLower(a.Nome)
 		switch {
@@ -121,15 +149,6 @@ func MontarConteudo(e Entrada) ([]anthropic.BetaContentBlockParamUnion, error) {
 		default:
 			return nil, &ErroEntrada{"Formato não suportado. Envie PDF, imagem (PNG/JPG/WEBP), CSV/TXT ou cole o texto. Planilhas Excel: salve como CSV ou PDF."}
 		}
-	}
-	if t := strings.TrimSpace(e.Texto); t != "" {
-		blocos = append(blocos, anthropic.NewBetaTextBlock("Orçamento:\n\n"+t))
-	}
-	if len(blocos) == 0 {
-		return nil, &ErroEntrada{"Envie o texto do orçamento ou um arquivo."}
-	}
-	if i := strings.TrimSpace(e.Instrucoes); i != "" {
-		blocos = append(blocos, anthropic.NewBetaTextBlock("Instruções adicionais do usuário: "+i))
 	}
 	return blocos, nil
 }

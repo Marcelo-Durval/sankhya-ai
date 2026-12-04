@@ -2,12 +2,18 @@
 
 Aplicação que liga o **ERP Sankhya** à IA e ao dia a dia de compras e almoxarifado:
 
+- **Converse com a IA** (tela inicial): a pessoa pede em linguagem normal ("tem parafuso M8?",
+  "preciso de 2 resmas de A4 para o financeiro", "já pedimos cabo 2,5mm?") ou manda a foto/PDF de um
+  orçamento, e a IA faz as consultas no Sankhya por ela. Quando for preciso gravar (requisição,
+  solicitação, cadastro), a IA prepara o lançamento e a tela mostra um **cartão de confirmação**:
+  nada é gravado sem a pessoa clicar em "Confirmar e gravar". Cada pessoa vê só as suas conversas;
 - **Produtos e estoque**: procure o material no cadastro, veja o saldo por local e os pedidos e
   solicitações pendentes; se não existir, **cadastre o produto**; depois **requisite ao
   almoxarifado** ou **solicite a compra**;
 - **Compras**: consulta de pedidos e solicitações de compra (com os itens e o que já foi entregue);
 - **Requisições**: consulta das requisições de material ao almoxarifado;
-- **Orçamentos com IA**: você envia um orçamento (texto, PDF, foto ou CSV) e:
+- **Orçamentos pela API** (`POST /api/sankhya/orcamentos`, para integrações; na tela isso agora é
+  feito na conversa): você envia um orçamento (texto, PDF, foto ou CSV) e:
 
 - **Modo buscar**: a IA procura cada item no cadastro de produtos do Sankhya e devolve os códigos
   (CODPROD), com a confiança de cada correspondência e as alternativas;
@@ -17,7 +23,7 @@ Aplicação que liga o **ERP Sankhya** à IA e ao dia a dia de compras e almoxar
 
 Isso funciona de duas formas:
 
-1. **IA da própria aplicação**: a tela "Orçamentos com IA" usa o Claude pela API da Anthropic.
+1. **IA da própria aplicação**: a tela "Converse com a IA" usa o Claude pela API da Anthropic.
 2. **O Claude conectado direto nas funções**: em "Conectar ao Claude" você gera uma chave e liga o
    Claude (conector MCP no app/web, ou Claude Code) ou qualquer ferramenta (API REST) nas mesmas
    funções (as mesmas das telas).
@@ -98,6 +104,7 @@ Autenticação: token de usuário do PocketBase **ou** `Authorization: Bearer sk
 | `GET /api/sankhya/ferramentas` | lista as funções disponíveis para quem chama |
 | `POST /api/sankhya/ferramentas/{nome}` | executa uma função (corpo = argumentos JSON) |
 | `POST /api/sankhya/orcamentos` | processa um orçamento (multipart `texto`, `arquivo`, `modo`, `instrucoes`, ou JSON com `arquivo.base64`); `?aguardar=1` espera o resultado |
+| `POST /api/sankhya/chat` | conversa (só usuário logado): `conversa`, `texto`, `arquivo`, `confirmar=sim\|nao`; responde em `text/event-stream` |
 | `POST /api/sankhya/chaves` | admin: cria uma chave (o valor aparece só na resposta) |
 | `POST /mcp` · `POST /mcp/k/{chave}` | servidor MCP (a segunda forma é para conectores que não mandam cabeçalho) |
 

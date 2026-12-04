@@ -400,6 +400,9 @@ func Register(app core.App) {
 			return criarOrcamento(e, a)
 		}).Bind(apis.BodyLimit(25 << 20))
 
+		// --- conversa com a IA (stream)
+		g.POST("/chat", tratarChat).Bind(apis.BodyLimit(25 << 20))
+
 		// --- MCP
 		tratarMCP := func(e *core.RequestEvent) error {
 			a, ok := autenticar(e, "mcp", e.Request.PathValue("chave"))
@@ -446,8 +449,11 @@ func Register(app core.App) {
 
 	// Orçamentos que ficaram "processando" quando o servidor caiu viram erro (não ficam presos).
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
-		recs, err := se.App.FindRecordsByFilter("orcamentos", "status = 'processando'", "", 0, 0)
-		if err == nil {
+		for _, col := range []string{"orcamentos", "conversas"} {
+			recs, err := se.App.FindRecordsByFilter(col, "status = 'processando'", "", 0, 0)
+			if err != nil {
+				continue
+			}
 			for _, r := range recs {
 				r.Set("status", "erro")
 				r.Set("erro", "Processamento interrompido (o servidor reiniciou). Envie de novo.")

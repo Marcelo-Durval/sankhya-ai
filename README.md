@@ -106,7 +106,8 @@ Autenticação: token de usuário do PocketBase **ou** `Authorization: Bearer sk
 | `POST /api/sankhya/orcamentos` | processa um orçamento (multipart `texto`, `arquivo`, `modo`, `instrucoes`, ou JSON com `arquivo.base64`); `?aguardar=1` espera o resultado |
 | `POST /api/sankhya/chat` | conversa (só usuário logado): `conversa`, `texto`, `arquivo`, `confirmar=sim\|nao`; responde em `text/event-stream` |
 | `POST /api/sankhya/chaves` | admin: cria uma chave (o valor aparece só na resposta) |
-| `POST /mcp` · `POST /mcp/k/{chave}` | servidor MCP (a segunda forma é para conectores que não mandam cabeçalho) |
+| `POST /mcp` · `POST /mcp/k/{chave}` | servidor MCP: token OAuth do conector do Claude ou chave de API (a segunda forma é para clientes que não mandam cabeçalho) |
+| `/.well-known/oauth-*` · `/oauth/register` · `/oauth/authorize` · `/oauth/token` · `/oauth/revoke` | OAuth 2.1 do conector (registro dinâmico, PKCE S256, refresh com rotação); a tela de consentimento é `/autorizar` |
 
 Funções de consulta: `buscar_produtos`, `obter_produto`, `buscar_parceiros`, `consultar_estoque`,
 `listar_solicitacoes_compra`, `listar_pedidos_compra`, `listar_requisicoes`, `consultar_nota`
@@ -123,6 +124,26 @@ TGFTOP). As TOPs das consultas e os padrões da requisição e do cadastro ficam
 curl -X POST https://sankhya.exemplo.com/api/sankhya/ferramentas/buscar_produtos \
   -H "Authorization: Bearer sk_sankhya_..." -H "Content-Type: application/json" \
   -d '{"termo":"parafuso m8"}'
+```
+
+### Conector no Claude (claude.ai, app do computador e celular)
+
+1. No Claude: **Configurações → Conectores → Adicionar conector personalizado** (em Team/Enterprise,
+   quem adiciona é o administrador da organização).
+2. URL: `https://sankhya.exemplo.com/mcp` (o endereço HTTPS publicado pelo SaaS Hub). Deixe Client
+   ID/Secret em branco: o Claude se registra sozinho.
+3. **Conectar** abre a tela `/autorizar` desta aplicação: a pessoa entra com o próprio usuário e
+   clica em **Permitir**.
+
+O Claude passa a agir como essa pessoa, com o papel dela (leitor só consulta) e respeitando o modo
+de operação; a auditoria registra o e-mail dela com origem `mcp`. Cada pessoa vê e desconecta as
+próprias conexões em **Conectar ao Claude** (o admin vê todas). Usuário desativado perde o acesso
+na hora. Token de acesso vale 8 h e o refresh 60 dias (com rotação); só os hashes ficam no banco.
+
+Claude Code (com login: depois rode `/mcp` e escolha *Authenticate*), ou com chave para automações:
+
+```bash
+claude mcp add --transport http sankhya https://sankhya.exemplo.com/mcp
 ```
 
 ```bash
@@ -171,7 +192,7 @@ Ver [`deploy/.env.example`](deploy/.env.example). As principais:
 | `SANKHYA_MASTER_KEY` | cifra as credenciais do Sankhya e a chave da IA (o Hub passa `{{segredo}}`; sem ela o entrypoint gera uma no volume) |
 | `PB_ADMIN_EMAIL` / `PB_ADMIN_PASSWORD` | superuser do PocketBase (painel `/_/` e backup) |
 | `HUB_ADMIN_*` | 1º usuário do app (vira admin) |
-| `APP_ORIGIN` | endereço público (monta as URLs do MCP/API na tela) |
+| `APP_ORIGIN` | endereço público HTTPS (monta as URLs do MCP/API e é o emissor do OAuth do conector: precisa ser o endereço que o Claude acessa) |
 | `ANTHROPIC_API_KEY`, `IA_MODELO`, `IA_ESFORCO` | padrões da IA (a tela tem prioridade) |
 | `SANKHYA_PERMITIR_SQL` | `1` libera `consultar_sql` |
 | `SANKHYA_CAMPOS_PRODUTO`, `SANKHYA_CAMPOS_REFERENCIA` | campos do cadastro de produto lidos e pesquisados (ex.: campos `AD_*`) |

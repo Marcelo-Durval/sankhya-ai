@@ -1,7 +1,8 @@
 // Package rotas expõe a API da aplicação em /api/sankhya/* e o endpoint MCP em /mcp.
 //
 // Autenticação: token de usuário do PocketBase (a tela) OU chave de API
-// (Authorization: Bearer sk_sankhya_…, X-Api-Key, ou /mcp/k/<chave> para clientes MCP sem header).
+// (Authorization: Bearer sk_sankhya_…, X-Api-Key, ou /mcp/k/<chave> para clientes MCP sem header)
+// OU token OAuth do conector do Claude (Bearer sko_…, ver internal/oauth e rotas/oauth.go).
 package rotas
 
 import (
@@ -26,12 +27,13 @@ import (
 	"github.com/Marcelo-Durval/sankhya-ai/internal/ferramentas"
 	"github.com/Marcelo-Durval/sankhya-ai/internal/ia"
 	"github.com/Marcelo-Durval/sankhya-ai/internal/mcp"
+	"github.com/Marcelo-Durval/sankhya-ai/internal/oauth"
 	"github.com/Marcelo-Durval/sankhya-ai/internal/sankhya"
 	"github.com/Marcelo-Durval/sankhya-ai/internal/servico"
 )
 
 // Versao da aplicação (mostrada no MCP e no status).
-var Versao = "0.3.0"
+var Versao = "0.4.0"
 
 // OpcoesIA extras (testes apontam para uma API da Anthropic falsa).
 var OpcoesIA ia.Opcoes
@@ -55,6 +57,10 @@ func autenticar(e *core.RequestEvent, origem, chaveURL string) (servico.Acesso, 
 	}
 	if rec := chaves.Validar(e.App, valor); rec != nil {
 		return servico.Acesso{Ator: "chave:" + rec.GetString("nome"), Papel: rec.GetString("papel"), Origem: origem}, true
+	}
+	// conector do Claude (OAuth): age como a pessoa que autorizou, com o papel dela
+	if u := oauth.ValidarAcesso(e.App, valor); u != nil {
+		return servico.Acesso{Ator: u.GetString("email"), Papel: u.GetString("papel"), Origem: origem}, true
 	}
 	return servico.Acesso{}, false
 }
@@ -407,8 +413,8 @@ func Register(app core.App) {
 		tratarMCP := func(e *core.RequestEvent) error {
 			a, ok := autenticar(e, "mcp", e.Request.PathValue("chave"))
 			if !ok {
-				e.Response.Header().Set("WWW-Authenticate", `Bearer realm="sankhya-ia"`)
-				return e.JSON(http.StatusUnauthorized, mcp.Erro(nil, -32001, "Chave de API inválida."))
+				e.Response.Header().Set("WWW-Authenticate", cabecalhoDesafio(e))
+				return e.JSON(http.StatusUnauthorized, mcp.Erro(nil, -32001, "Conecte-se: entre com seu usuário (OAuth) ou use uma chave de API."))
 			}
 			if e.Request.Method != http.MethodPost {
 				e.Response.Header().Set("Allow", "POST")
@@ -438,6 +444,8 @@ func Register(app core.App) {
 			}
 			return e.JSON(status, out)
 		}
+		registrarOAuth(se)
+
 		for _, p := range []string{"/mcp", "/mcp/k/{chave}"} {
 			se.Router.POST(p, tratarMCP)
 			se.Router.GET(p, tratarMCP)

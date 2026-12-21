@@ -31,6 +31,20 @@
 	let revogar = $state<Chave | null>(null);
 	let aba = $state<'claude' | 'code' | 'api'>('claude');
 
+	type Conexao = {
+		id: string;
+		cliente_nome: string;
+		ultimo_uso?: string;
+		created: string;
+		usuario: string;
+		expand?: { usuario?: { nome?: string; email?: string; username?: string } };
+	};
+	let conexoes = $state<Conexao[]>([]);
+	let desconectar = $state<Conexao | null>(null);
+	let desconectarAberto = $state(false);
+	const meuId = $derived(pb.authStore.record?.id ?? '');
+	const urlLocal = $derived(urlMcp.startsWith('http://'));
+
 	const valor = $derived(gerada?.valor ?? 'SUA_CHAVE');
 
 	onMount(async () => {
@@ -38,6 +52,9 @@
 			const st = await pb.send('/api/sankhya/status', {});
 			urlMcp = st.url_mcp;
 			urlApi = st.url_api;
+			conexoes = await pb
+				.collection('oauth_conexoes')
+				.getFullList<Conexao>({ sort: '-created', expand: 'usuario' });
 			if (admin) {
 				chaves = await pb.collection('chaves_api').getFullList<Chave>({ sort: '-created' });
 			}
@@ -77,6 +94,20 @@
 		}
 	}
 
+	async function confirmarDesconectar() {
+		if (!desconectar) return;
+		try {
+			await pb.collection('oauth_conexoes').delete(desconectar.id);
+			conexoes = conexoes.filter((c) => c.id !== desconectar!.id);
+			toast('Desconectado. O Claude vai pedir para entrar de novo.', 'success');
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			desconectar = null;
+			desconectarAberto = false;
+		}
+	}
+
 	async function copiar(t: string) {
 		await navigator.clipboard.writeText(t);
 		toast('Copiado.', 'success', 2000);
@@ -88,7 +119,8 @@
 	const exemploOrc = $derived(
 		`curl -X POST "${urlApi}/orcamentos?aguardar=1" \\\n  -H "Authorization: Bearer ${valor}" \\\n  -F modo=buscar -F arquivo=@orcamento.pdf`
 	);
-	const exemploCode = $derived(
+	const exemploCode = $derived(`claude mcp add --transport http sankhya ${urlMcp}`);
+	const exemploCodeChave = $derived(
 		`claude mcp add --transport http sankhya ${urlMcp} \\\n  --header "Authorization: Bearer ${valor}"`
 	);
 </script>
@@ -97,7 +129,7 @@
 
 <PageHeader
 	title="Conectar ao Claude"
-	subtitle="Ligue o Claude (ou outra ferramenta) direto nas funções desta aplicação: buscar produtos, consultar notas e criar solicitações pendentes. Cada acesso usa uma chave, que pode ser revogada a qualquer momento."
+	subtitle="Ligue o Claude direto nas funções desta aplicação (servidor MCP): consultar produtos, estoque e compras e, se a gravação estiver liberada, criar solicitações e requisições. No Claude você entra com o seu próprio usuário, sem chave."
 />
 
 <div class="grid max-w-4xl gap-5">
@@ -153,30 +185,62 @@
 			>
 		</div>
 		{#if aba === 'claude'}
-			<ol class="grid list-decimal gap-2 pl-5 text-[13.5px] text-fg-muted">
+			{#if urlLocal}
+				<div
+					class="rounded-xl px-3.5 py-2.5 text-[13px]"
+					style="background:var(--yellow-soft);color:var(--yellow)"
+				>
+					O endereço acima não é HTTPS público. O claude.ai se conecta pela internet: use o endereço
+					publicado pelo SaaS Hub (variável <code>APP_ORIGIN</code>).
+				</div>
+			{/if}
+			<ol class="grid list-decimal gap-2.5 pl-5 text-[13.5px] text-fg-muted">
 				<li>
-					No Claude, abra <strong
+					No Claude (web, app do computador ou celular), abra <strong
 						>Configurações → Conectores → Adicionar conector personalizado</strong
-					>.
+					>. Em planos Team/Enterprise, quem adiciona é o administrador da organização.
 				</li>
 				<li>
-					Em URL, cole o endereço com a chave no caminho (o conector não aceita cabeçalho):
+					Nome: <strong>Sankhya IA</strong>. Em URL, cole:
 					<div class="mt-1 flex items-center gap-2">
-						<code class="code flex-1 break-all">{urlMcp}/k/{valor}</code>
-						<button class="btn btn-ghost btn-sm" onclick={() => copiar(`${urlMcp}/k/${valor}`)}
+						<code class="code flex-1 break-all">{urlMcp}</code>
+						<button class="btn btn-ghost btn-sm" onclick={() => copiar(urlMcp)}
 							><Icon nome="copy" size={14} /></button
 						>
 					</div>
+					Deixe as opções avançadas (Client ID/Secret) em branco.
 				</li>
 				<li>
-					Peça normalmente, por exemplo: “Ache os códigos destes itens no Sankhya e crie a
-					solicitação de compra” e anexe o orçamento.
+					Clique em <strong>Conectar</strong>: abre a tela desta aplicação. Entre com seu usuário e
+					clique em <strong>Permitir</strong>.
+				</li>
+				<li>
+					Numa conversa, ligue o conector no menu de ferramentas e peça normalmente, por exemplo:
+					“Tem parafuso M8 no estoque? Se não tiver, veja se já existe pedido de compra” ou anexe um
+					orçamento e peça os códigos.
 				</li>
 			</ol>
+			<p class="text-[12.5px] text-fg-dim">
+				O Claude age com o seu papel: leitor só consulta; operador grava se o modo de operação
+				permitir. Tudo entra no Histórico com o seu nome.
+			</p>
 		{:else if aba === 'code'}
+			<p class="text-[13.5px] text-fg-muted">
+				Com login (depois rode <code class="code">/mcp</code> no Claude Code e escolha
+				<strong>Authenticate</strong>):
+			</p>
 			<div class="flex items-start gap-2">
 				<pre class="code flex-1 overflow-x-auto text-[12.5px]">{exemploCode}</pre>
 				<button class="btn btn-ghost btn-sm" onclick={() => copiar(exemploCode)}
+					><Icon nome="copy" size={14} /></button
+				>
+			</div>
+			<p class="text-[13.5px] text-fg-muted">
+				Ou com uma chave de acesso (automação, servidor sem navegador):
+			</p>
+			<div class="flex items-start gap-2">
+				<pre class="code flex-1 overflow-x-auto text-[12.5px]">{exemploCodeChave}</pre>
+				<button class="btn btn-ghost btn-sm" onclick={() => copiar(exemploCodeChave)}
 					><Icon nome="copy" size={14} /></button
 				>
 			</div>
@@ -204,10 +268,63 @@
 		</p>
 	</section>
 
+	<section class="card overflow-hidden">
+		<div class="border-b border-line px-4 py-3">
+			<h2 class="heading text-[15px] font-bold">
+				{admin ? 'Conexões do Claude (todas)' : 'Minhas conexões do Claude'}
+			</h2>
+		</div>
+		{#if carregando}
+			<div class="h-20 animate-pulse"></div>
+		{:else if !conexoes.length}
+			<EmptyState
+				icon="plug"
+				title="Nenhuma conexão"
+				text="Quando você conectar o Claude pelo passo a passo acima, a conexão aparece aqui."
+			/>
+		{:else}
+			<table class="table">
+				<thead
+					><tr
+						><th>Cliente</th>{#if admin}<th>Pessoa</th>{/if}<th>Conectado em</th><th>Último uso</th
+						><th></th></tr
+					></thead
+				>
+				<tbody>
+					{#each conexoes as c (c.id)}
+						<tr>
+							<td class="font-medium">{c.cliente_nome || 'Claude'}</td>
+							{#if admin}
+								<td
+									>{c.usuario === meuId
+										? 'Você'
+										: c.expand?.usuario?.nome ||
+											c.expand?.usuario?.username ||
+											c.expand?.usuario?.email}</td
+								>
+							{/if}
+							<td class="text-fg-dim">{formatarDataHora(c.created)}</td>
+							<td class="text-fg-dim">{c.ultimo_uso ? formatarDataHora(c.ultimo_uso) : 'nunca'}</td>
+							<td class="text-right"
+								><button
+									class="btn btn-ghost btn-sm"
+									onclick={() => {
+										desconectar = c;
+										desconectarAberto = true;
+									}}>Desconectar</button
+								></td
+							>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		{/if}
+	</section>
+
 	{#if admin}
 		<section class="card overflow-hidden">
 			<div class="flex items-center justify-between border-b border-line px-4 py-3">
-				<h2 class="heading text-[15px] font-bold">Chaves de acesso</h2>
+				<h2 class="heading text-[15px] font-bold">Chaves de acesso (automações)</h2>
 				<button class="btn btn-sm" onclick={() => (nova = true)}
 					><Icon nome="plus" size={14} /> Nova chave</button
 				>
@@ -284,4 +401,13 @@
 	confirmLabel="Revogar"
 	danger
 	onconfirm={confirmarRevogar}
+/>
+
+<ConfirmDialog
+	bind:open={desconectarAberto}
+	title="Desconectar o Claude"
+	text={`A conexão “${desconectar?.cliente_nome ?? 'Claude'}” para de funcionar imediatamente.`}
+	confirmLabel="Desconectar"
+	danger
+	onconfirm={confirmarDesconectar}
 />

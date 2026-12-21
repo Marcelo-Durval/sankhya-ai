@@ -14,9 +14,15 @@
 	let mostrar = $state(false);
 	let expirada = $state(false);
 
+	// volta para onde a pessoa estava (ex.: autorizar o conector do Claude); só caminho interno
+	function destino(padrao: string): string {
+		const v = new URLSearchParams(location.search).get('voltar') || '';
+		return v.startsWith('/') && !v.startsWith('//') && !v.startsWith('/\\') ? v : padrao;
+	}
+
 	onMount(() => {
 		if (pb.authStore.isValid) {
-			goto('/');
+			goto(destino('/'));
 			return;
 		}
 		try {
@@ -35,7 +41,7 @@
 		carregando = true;
 		try {
 			const u = await login(usuario.trim(), senha);
-			goto(rotaInicialParaPapel(u?.papel));
+			goto(destino(rotaInicialParaPapel(u?.papel)));
 		} catch (e) {
 			erro = e instanceof Error ? e.message : 'Não foi possível entrar.';
 		} finally {

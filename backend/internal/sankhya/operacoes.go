@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -425,4 +426,144 @@ func (c *Cliente) ListarPorTipo(ctx context.Context, tipo string, f FiltroNotas)
 	}
 	r["tops"] = f.TOPs
 	return r, nil
+}
+
+// ListarLocais procura locais de estoque (TGFLOC) por código ou por palavras da descrição.
+func (c *Cliente) ListarLocais(ctx context.Context, termo string) (map[string]any, error) {
+	t := strings.TrimSpace(termo)
+	expr, ps := "", []param{}
+	switch {
+	case soDigitos.MatchString(t):
+		expr, ps = "this.CODLOCAL = ?", []param{{valor: t, tipo: "I"}}
+	case t != "":
+		var conds []string
+		for _, p := range strings.Fields(t) {
+			conds = append(conds, "UPPER(this.DESCRLOCAL) LIKE ?")
+			ps = append(ps, param{valor: like(p)})
+		}
+		expr = strings.Join(conds, " AND ")
+	}
+	p, err := c.loadRecords(ctx, "LocalFinanceiro", []string{"CODLOCAL", "DESCRLOCAL"}, expr, ps)
+	if err != nil {
+		return nil, err
+	}
+	locais := []map[string]any{}
+	for _, r := range p.Registros {
+		locais = append(locais, map[string]any{"codlocal": r["CODLOCAL"], "descricao": r["DESCRLOCAL"]})
+	}
+	return map[string]any{"locais": locais, "total": len(locais), "tem_mais": p.TemMais}, nil
+}
+
+// FiltroEstoqueLocal para EstoqueDoLocal.
+type FiltroEstoqueLocal struct {
+	Local  string // CODLOCAL ou parte do nome (ex.: "MANUT")
+	CodEmp string
+	Termo  string // filtra os produtos pela descrição
+	Limite int
+}
+
+// EstoqueDoLocal lista os produtos com saldo (ESTOQUE > 0) num local de estoque, somando empresas e
+// controles. Lê até 20 páginas do Sankhya; se o local tiver mais, avisa.
+func (c *Cliente) EstoqueDoLocal(ctx context.Context, f FiltroEstoqueLocal) (map[string]any, error) {
+	f.Local = strings.TrimSpace(f.Local)
+	if f.Local == "" {
+		return nil, erro("Informe o local (código ou parte do nome).")
+	}
+	f.Limite = min(max(f.Limite, 1), 300)
+	codlocal, nomeLocal := f.Local, ""
+	if !soDigitos.MatchString(f.Local) {
+		l, err := c.ListarLocais(ctx, f.Local)
+		if err != nil {
+			return nil, err
+		}
+		achados := l["locais"].([]map[string]any)
+		switch len(achados) {
+		case 0:
+			return map[string]any{"erro": "Nenhum local de estoque com \"" + f.Local + "\" no nome. Tente uma parte menor (ex.: MANUT) ou liste os locais com listar_locais_estoque."}, nil
+		case 1:
+			codlocal, nomeLocal = fmt.Sprint(achados[0]["codlocal"]), fmt.Sprint(achados[0]["descricao"])
+		default:
+			return map[string]any{"ambiguo": true, "mensagem": "Mais de um local combina; escolha o codlocal e chame de novo.", "locais": achados}, nil
+		}
+	} else if l, err := c.ListarLocais(ctx, codlocal); err == nil {
+		if a := l["locais"].([]map[string]any); len(a) > 0 {
+			nomeLocal = fmt.Sprint(a[0]["descricao"])
+		}
+	}
+
+	expr := "this.CODLOCAL = ? AND this.TIPO = 'P' AND this.ESTOQUE > 0"
+	ps := []param{{valor: codlocal, tipo: "I"}}
+	if f.CodEmp != "" {
+		expr += " AND this.CODEMP = ?"
+		ps = append(ps, param{valor: f.CodEmp, tipo: "I"})
+	}
+	type saldo struct{ est, res float64 }
+	saldos := map[string]*saldo{}
+	var ordem []string
+	incompleto := false
+	for pag := 0; pag < 20; pag++ {
+		p, err := c.loadRecordsPagina(ctx, "Estoque", []string{"CODEMP", "CODPROD", "CODLOCAL", "CONTROLE", "ESTOQUE", "RESERVADO"}, expr, ps, pag)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range p.Registros {
+			cod := fmt.Sprint(r["CODPROD"])
+			s, ok := saldos[cod]
+			if !ok {
+				s = &saldo{}
+				saldos[cod] = s
+				ordem = append(ordem, cod)
+			}
+			s.est += numero(r["ESTOQUE"])
+			s.res += numero(r["RESERVADO"])
+		}
+		if !p.TemMais || len(p.Registros) == 0 {
+			break
+		}
+		if pag == 19 {
+			incompleto = true
+		}
+	}
+
+	prods := map[string]Registro{}
+	for i := 0; i < len(ordem); i += 100 {
+		maps.Copy(prods, c.descricoesProdutos(ctx, ordem[i:min(i+100, len(ordem))]))
+	}
+	palavras := strings.Fields(strings.ToUpper(f.Termo))
+	itens := []map[string]any{}
+	for _, cod := range ordem {
+		pr := prods[cod]
+		desc := fmt.Sprint(pr["DESCRPROD"])
+		if pr == nil {
+			desc = ""
+		}
+		ok := true
+		for _, w := range palavras {
+			if !strings.Contains(strings.ToUpper(desc), w) && cod != w {
+				ok = false
+				break
+			}
+		}
+		if !ok {
+			continue
+		}
+		s := saldos[cod]
+		itens = append(itens, map[string]any{"codprod": cod, "descricao": desc, "codvol": pr["CODVOL"], "estoque": s.est, "reservado": s.res, "disponivel": s.est - s.res})
+	}
+	slices.SortFunc(itens, func(a, b map[string]any) int {
+		return strings.Compare(a["descricao"].(string), b["descricao"].(string))
+	})
+	total := len(itens)
+	temMais := false
+	if len(itens) > f.Limite {
+		itens, temMais = itens[:f.Limite], true
+	}
+	out := map[string]any{
+		"local":       map[string]any{"codlocal": codlocal, "descricao": nomeLocal},
+		"total_itens": total, "itens": itens, "tem_mais": temMais,
+	}
+	if incompleto {
+		out["aviso"] = "O local tem muitos registros; a lista pode estar incompleta. Filtre com termo ou codemp."
+	}
+	return out, nil
 }

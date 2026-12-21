@@ -413,6 +413,23 @@ func TestComprasEstoqueRequisicaoCadastro(t *testing.T) {
 	if p := res(exec(leitor, "consultar_estoque", map[string]any{"codprods": []int{1001}, "codlocal": 102}, 200))["produtos"].([]any)[0].(map[string]any); p["disponivel"] != 40.0 {
 		t.Fatalf("estoque por local: %v", p)
 	}
+	// estoque de um local pelo nome (simulador: 102 = ALMOXARIFADO MANUTENCAO, itens 1001 e 2003)
+	loc := res(exec(leitor, "estoque_do_local", map[string]any{"local": "manut"}, 200))
+	if loc["local"].(map[string]any)["codlocal"] != "102" || loc["total_itens"] != 2.0 {
+		t.Fatalf("estoque do local: %v", loc)
+	}
+	if it := loc["itens"].([]any)[0].(map[string]any); it["codprod"] != "2003" && it["codprod"] != "1001" {
+		t.Fatalf("itens: %v", loc["itens"])
+	}
+	if amb := res(exec(leitor, "estoque_do_local", map[string]any{"local": "almoxarifado"}, 200)); amb["ambiguo"] != true {
+		t.Fatalf("local ambíguo: %v", amb)
+	}
+	if f := res(exec(leitor, "estoque_do_local", map[string]any{"local": 102, "termo": "disjuntor"}, 200)); f["total_itens"] != 1.0 {
+		t.Fatalf("filtro termo: %v", f)
+	}
+	if l := res(exec(leitor, "listar_locais_estoque", map[string]any{}, 200)); l["total"] != 2.0 {
+		t.Fatalf("locais: %v", l)
+	}
 	exec(leitor, "listar_pedidos_compra", map[string]any{}, 502) // sem TOPs configuradas
 
 	code, out := a.req("POST", "/api/sankhya/config", admin, map[string]any{

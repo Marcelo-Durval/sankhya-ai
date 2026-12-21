@@ -110,6 +110,7 @@ Autenticação: token de usuário do PocketBase **ou** `Authorization: Bearer sk
 | `/.well-known/oauth-*` · `/oauth/register` · `/oauth/authorize` · `/oauth/token` · `/oauth/revoke` | OAuth 2.1 do conector (registro dinâmico, PKCE S256, refresh com rotação); a tela de consentimento é `/autorizar` |
 
 Funções de consulta: `buscar_produtos`, `obter_produto`, `buscar_parceiros`, `consultar_estoque`,
+`listar_locais_estoque`, `estoque_do_local` (o que tem com saldo num local, pelo código ou parte do nome),
 `listar_solicitacoes_compra`, `listar_pedidos_compra`, `listar_requisicoes`, `consultar_nota`
 (cabeçalho e itens) e, com `SANKHYA_PERMITIR_SQL=1`, `consultar_sql` (só SELECT).
 

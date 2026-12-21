@@ -373,10 +373,15 @@ type param struct {
 func v(x any) map[string]string { return map[string]string{"$": fmt.Sprint(x)} }
 
 func (c *Cliente) loadRecords(ctx context.Context, entidade string, campos []string, expr string, params []param) (Pagina, error) {
+	return c.loadRecordsPagina(ctx, entidade, campos, expr, params, 0)
+}
+
+// loadRecordsPagina lê uma página (offsetPage) do loadRecords.
+func (c *Cliente) loadRecordsPagina(ctx context.Context, entidade string, campos []string, expr string, params []param, pagina int) (Pagina, error) {
 	ds := map[string]any{
 		"rootEntity":                entidade,
 		"includePresentationFields": "N",
-		"offsetPage":                "0",
+		"offsetPage":                strconv.Itoa(pagina),
 		"entity":                    map[string]any{"fieldset": map[string]any{"list": strings.Join(campos, ",")}},
 	}
 	if expr != "" {

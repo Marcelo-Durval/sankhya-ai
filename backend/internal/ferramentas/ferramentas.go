@@ -82,6 +82,23 @@ func (n *numFlex) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// textoFlex aceita texto ou número (o modelo às vezes manda o código como número).
+type textoFlex string
+
+func (t *textoFlex) UnmarshalJSON(b []byte) error {
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		*t = textoFlex(s)
+		return nil
+	}
+	var n json.Number
+	if err := json.Unmarshal(b, &n); err != nil {
+		return fmt.Errorf("esperado texto ou número, veio %s", string(b))
+	}
+	*t = textoFlex(n.String())
+	return nil
+}
+
 func str(p intOpc) string {
 	if p == nil {
 		return ""
@@ -247,6 +264,51 @@ var Todas = []Ferramenta{
 				return nil, &ErroArgs{"codprods: de 1 a 50"}
 			}
 			return c.ConsultarEstoque(ctx, a.Codprods, str(a.Codemp), str(a.Codlocal))
+		},
+	},
+	{
+		Nome: "listar_locais_estoque",
+		Descricao: "Lista os locais de estoque do Sankhya (almoxarifados, manutenção…) com código (CODLOCAL) e " +
+			"descrição. Filtre por parte do nome (ex.: \"MANUT\") ou pelo código; vazio lista todos.",
+		Schema: obj(map[string]any{
+			"termo": map[string]any{"type": "string", "description": "Parte do nome ou o código do local."},
+		}),
+		Executar: func(ctx context.Context, c *sankhya.Cliente, raw json.RawMessage) (any, error) {
+			var a struct {
+				Termo string `json:"termo"`
+			}
+			if err := decodificar(raw, &a); err != nil {
+				return nil, err
+			}
+			return c.ListarLocais(ctx, a.Termo)
+		},
+	},
+	{
+		Nome: "estoque_do_local",
+		Descricao: "Lista os produtos COM SALDO num local de estoque (ex.: o almoxarifado da manutenção): CODPROD, " +
+			"descrição, unidade, estoque, reservado e disponível, em ordem alfabética. Informe o local pelo código " +
+			"(CODLOCAL) ou por parte do nome (use a raiz sem acento, ex.: \"MANUT\"); se mais de um local combinar, " +
+			"a resposta traz as opções. Use termo para filtrar os produtos pela descrição.",
+		Schema: obj(map[string]any{
+			"local":  map[string]any{"type": "string", "description": "CODLOCAL ou parte do nome do local."},
+			"termo":  map[string]any{"type": "string", "description": "Só produtos cuja descrição tenha estas palavras."},
+			"codemp": map[string]any{"type": "integer", "description": "Só esta empresa."},
+			"limite": map[string]any{"type": "integer", "minimum": 1, "maximum": 300, "description": "Padrão 100."},
+		}, "local"),
+		Executar: func(ctx context.Context, c *sankhya.Cliente, raw json.RawMessage) (any, error) {
+			var a struct {
+				Local  textoFlex `json:"local"`
+				Termo  string    `json:"termo"`
+				Codemp intOpc    `json:"codemp"`
+				Limite int       `json:"limite"`
+			}
+			if err := decodificar(raw, &a, "local"); err != nil {
+				return nil, err
+			}
+			if a.Limite == 0 {
+				a.Limite = 100
+			}
+			return c.EstoqueDoLocal(ctx, sankhya.FiltroEstoqueLocal{Local: string(a.Local), CodEmp: str(a.Codemp), Termo: a.Termo, Limite: a.Limite})
 		},
 	},
 	listar("listar_solicitacoes_compra", "solicitacao", "Lista as solicitações de compra do Sankhya (TOPs de solicitação configuradas), mais recentes primeiro."),

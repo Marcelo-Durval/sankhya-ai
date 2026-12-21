@@ -3,6 +3,8 @@ package sankhya
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -209,5 +211,27 @@ func TestExpressaoDoSimulador(t *testing.T) {
 	}
 	if _, err := compilarSim("this.X = ? AND", []map[string]string{{"$": "1"}}); err == nil {
 		t.Fatal("expressão quebrada aceita")
+	}
+}
+
+type rtFunc func(*http.Request) (*http.Response, error)
+
+func (f rtFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestLoginRecusadoMostraMotivo(t *testing.T) {
+	rt := rtFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 401, Header: http.Header{}, Request: r,
+			Body: io.NopCloser(strings.NewReader(`{"error":"invalid_client","error_description":"Client authentication failed"}`))}, nil
+	})
+	c, err := Novo(Config{BaseURL: "https://gw.teste", Token: "xt", ClientID: "cid", ClientSecret: "cs"}, rt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.TestarConexao(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "HTTP 401): invalid_client · Client authentication failed") {
+		t.Fatalf("erro: %v", err)
+	}
+	if motivo([]byte("<html>")) != "." || motivo(nil) != "." {
+		t.Fatal("motivo sem corpo útil")
 	}
 }

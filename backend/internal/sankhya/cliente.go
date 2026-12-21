@@ -195,7 +195,7 @@ func (c *Cliente) autenticar(ctx context.Context) error {
 		}
 		_ = json.Unmarshal(r.corpo, &out)
 		if r.status >= 400 || out.BearerToken == "" {
-			return erro("Login no Sankhya recusado (HTTP %d).", r.status)
+			return erro("Login no Sankhya recusado (HTTP %d)%s", r.status, motivo(r.corpo))
 		}
 		// o gateway expira o bearer por inatividade; renovamos a cada 20 min
 		c.bearer, c.expira = out.BearerToken, time.Now().Add(20*time.Minute)
@@ -223,7 +223,7 @@ func (c *Cliente) autenticar(ctx context.Context) error {
 	}
 	_ = json.Unmarshal(r.corpo, &out)
 	if r.status >= 400 || out.AccessToken == "" {
-		return erro("Autenticação no Sankhya recusada (HTTP %d).", r.status)
+		return erro("Autenticação no Sankhya recusada (HTTP %d)%s", r.status, motivo(r.corpo))
 	}
 	ttl := out.ExpiresIn
 	if ttl <= 0 {
@@ -711,4 +711,35 @@ func (c *Cliente) ConsultarSQL(ctx context.Context, sql string, limite int) (map
 		linhas = append(linhas, l)
 	}
 	return map[string]any{"colunas": nomes, "linhas": linhas, "total": len(out.Rows)}, nil
+}
+
+// motivo resume o que o Sankhya disse ao recusar o login (sem ecoar credenciais: o corpo é a
+// resposta dele). Ajuda a saber se é client_id/secret, X-Token ou usuário integrador.
+func motivo(corpo []byte) string {
+	var j map[string]any
+	partes := []string{}
+	if json.Unmarshal(corpo, &j) == nil {
+		for _, k := range []string{"error", "error_description", "message", "statusMessage", "mensagem", "detail"} {
+			if v, ok := j[k].(string); ok && strings.TrimSpace(v) != "" {
+				partes = append(partes, strings.TrimSpace(v))
+			}
+		}
+		if e, ok := j["error"].(map[string]any); ok {
+			for _, k := range []string{"code", "message", "descricao"} {
+				if v, ok := e[k].(string); ok && v != "" {
+					partes = append(partes, v)
+				}
+			}
+		}
+	} else if t := strings.TrimSpace(string(corpo)); t != "" && !strings.HasPrefix(t, "<") {
+		partes = append(partes, t)
+	}
+	if len(partes) == 0 {
+		return "."
+	}
+	m := strings.Join(partes, " · ")
+	if r := []rune(m); len(r) > 300 {
+		m = string(r[:300]) + "…"
+	}
+	return ": " + m
 }

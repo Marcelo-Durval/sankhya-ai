@@ -57,6 +57,25 @@ export function rotuloFerramenta(nome = '', entrada: Record<string, unknown> = {
 			return 'Consultando locais de estoque' + (e.termo ? `: “${e.termo}”` : '');
 		case 'estoque_do_local':
 			return `Consultando o estoque do local ${e.local ?? ''}` + (e.termo ? ` (“${e.termo}”)` : '');
+		case 'ficha_produto':
+			return `Montando a ficha do produto ${e.codprod ?? ''}`;
+		case 'historico_compras':
+			return `Consultando as compras do produto ${e.codprod ?? ''}`;
+		case 'consumo_produto':
+			return `Calculando o consumo do produto ${e.codprod ?? ''}`;
+		case 'itens_a_receber':
+			return (
+				'Consultando o que está a receber' +
+				(e.codprod ? ` do produto ${e.codprod}` : '') +
+				(e.codparc ? ` do fornecedor ${e.codparc}` : '')
+			);
+		case 'estoque_abaixo_minimo':
+			return `Procurando itens abaixo do mínimo no local ${e.local ?? ''}`;
+		case 'consultar_cadastro':
+			return (
+				`Consultando cadastro (${String(e.tipo ?? '').replace('_', ' ')})` +
+				(e.termo ? `: “${e.termo}”` : '')
+			);
 		case 'listar_pedidos_compra':
 			return 'Consultando pedidos de compra' + (e.codprod ? ` do produto ${e.codprod}` : '');
 		case 'listar_solicitacoes_compra':

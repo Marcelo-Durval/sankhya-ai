@@ -82,6 +82,22 @@ func (n *numFlex) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+var codprodSchema = map[string]any{"type": "integer", "description": "Código interno do produto no Sankhya (CODPROD)."}
+
+func padrao(v, p int) int {
+	if v == 0 {
+		return p
+	}
+	return v
+}
+
+func val(p intOpc) int64 {
+	if p == nil {
+		return 0
+	}
+	return int64(*p)
+}
+
 // textoFlex aceita texto ou número (o modelo às vezes manda o código como número).
 type textoFlex string
 
@@ -309,6 +325,135 @@ var Todas = []Ferramenta{
 				a.Limite = 100
 			}
 			return c.EstoqueDoLocal(ctx, sankhya.FiltroEstoqueLocal{Local: string(a.Local), CodEmp: str(a.Codemp), Termo: a.Termo, Limite: a.Limite})
+		},
+	},
+	{
+		Nome: "ficha_produto",
+		Descricao: "Visão completa de um produto numa chamada: cadastro, estoque por local, compras dos últimos 12 meses " +
+			"(último preço, fornecedores), consumo dos últimos 6 meses (média mensal e cobertura do estoque) e o que " +
+			"está a receber de pedidos pendentes. Use quando perguntarem \"tudo sobre\" um item ou antes de decidir " +
+			"entre requisitar e comprar.",
+		Schema: obj(map[string]any{"codprod": codprodSchema}, "codprod"),
+		Executar: func(ctx context.Context, c *sankhya.Cliente, raw json.RawMessage) (any, error) {
+			var a struct {
+				Codprod numFlex `json:"codprod"`
+			}
+			if err := decodificar(raw, &a, "codprod"); err != nil {
+				return nil, err
+			}
+			return c.FichaProduto(ctx, int64(a.Codprod))
+		},
+	},
+	{
+		Nome: "historico_compras",
+		Descricao: "Histórico de compras confirmadas de um produto (notas de compra, TIPMOV C): data, fornecedor, " +
+			"quantidade e preço, mais o resumo (última compra, preço médio, menor e maior preço) e os fornecedores " +
+			"que já venderam o item. Use para \"quanto pagamos da última vez\" e \"de quem compramos\".",
+		Schema: obj(map[string]any{
+			"codprod": codprodSchema,
+			"meses":   map[string]any{"type": "integer", "minimum": 1, "maximum": 60, "description": "Período em meses (padrão 12)."},
+			"limite":  map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "description": "Compras listadas (padrão 20)."},
+		}, "codprod"),
+		Executar: func(ctx context.Context, c *sankhya.Cliente, raw json.RawMessage) (any, error) {
+			var a struct {
+				Codprod numFlex `json:"codprod"`
+				Meses   int     `json:"meses"`
+				Limite  int     `json:"limite"`
+			}
+			if err := decodificar(raw, &a, "codprod"); err != nil {
+				return nil, err
+			}
+			return c.HistoricoCompras(ctx, int64(a.Codprod), padrao(a.Meses, 12), padrao(a.Limite, 20))
+		},
+	},
+	{
+		Nome: "consumo_produto",
+		Descricao: "Consumo de um produto: saídas confirmadas por requisição ao almoxarifado (TIPMOV Q; com " +
+			"incluir_vendas também as vendas) mês a mês, média mensal, estoque disponível e por quantos meses ele " +
+			"dura (cobertura). Use para dimensionar a quantidade de uma compra.",
+		Schema: obj(map[string]any{
+			"codprod":        codprodSchema,
+			"meses":          map[string]any{"type": "integer", "minimum": 1, "maximum": 36, "description": "Período em meses (padrão 6)."},
+			"codlocal":       map[string]any{"type": "integer", "description": "Só as saídas deste local de estoque."},
+			"incluir_vendas": map[string]any{"type": "boolean", "description": "Somar também as vendas (TIPMOV V)."},
+		}, "codprod"),
+		Executar: func(ctx context.Context, c *sankhya.Cliente, raw json.RawMessage) (any, error) {
+			var a struct {
+				Codprod       numFlex `json:"codprod"`
+				Meses         int     `json:"meses"`
+				Codlocal      intOpc  `json:"codlocal"`
+				IncluirVendas bool    `json:"incluir_vendas"`
+			}
+			if err := decodificar(raw, &a, "codprod"); err != nil {
+				return nil, err
+			}
+			return c.ConsumoProduto(ctx, int64(a.Codprod), padrao(a.Meses, 6), str(a.Codlocal), a.IncluirVendas)
+		},
+	},
+	{
+		Nome: "itens_a_receber",
+		Descricao: "O que está para chegar: itens com saldo a entregar nos pedidos de compra pendentes (TOPs de " +
+			"pedido configuradas), com fornecedor, quantidade pedida, entregue, a receber e há quantos dias foi " +
+			"pedido (mais antigos primeiro, para cobrar o fornecedor). Filtre por produto e/ou fornecedor.",
+		Schema: obj(map[string]any{
+			"codprod": codprodSchema,
+			"codparc": map[string]any{"type": "integer", "description": "Fornecedor (CODPARC)."},
+			"limite":  map[string]any{"type": "integer", "minimum": 1, "maximum": 300, "description": "Padrão 50."},
+		}),
+		Executar: func(ctx context.Context, c *sankhya.Cliente, raw json.RawMessage) (any, error) {
+			var a struct {
+				Codprod intOpc `json:"codprod"`
+				Codparc intOpc `json:"codparc"`
+				Limite  int    `json:"limite"`
+			}
+			if err := decodificar(raw, &a); err != nil {
+				return nil, err
+			}
+			return c.ItensAReceber(ctx, sankhya.FiltroReceber{CodProd: val(a.Codprod), CodParc: val(a.Codparc), Limite: padrao(a.Limite, 50)})
+		},
+	},
+	{
+		Nome: "estoque_abaixo_minimo",
+		Descricao: "Produtos de um local de estoque com o disponível abaixo do estoque mínimo cadastrado no Sankhya " +
+			"(ESTMIN), com o que já está pedido e a sugestão de compra (até o estoque máximo). Informe o local pelo " +
+			"código ou por parte do nome (ex.: \"MANUT\").",
+		Schema: obj(map[string]any{
+			"local":  map[string]any{"type": "string", "description": "CODLOCAL ou parte do nome do local."},
+			"codemp": map[string]any{"type": "integer", "description": "Só esta empresa."},
+			"limite": map[string]any{"type": "integer", "minimum": 1, "maximum": 300, "description": "Padrão 100."},
+		}, "local"),
+		Executar: func(ctx context.Context, c *sankhya.Cliente, raw json.RawMessage) (any, error) {
+			var a struct {
+				Local  textoFlex `json:"local"`
+				Codemp intOpc    `json:"codemp"`
+				Limite int       `json:"limite"`
+			}
+			if err := decodificar(raw, &a, "local"); err != nil {
+				return nil, err
+			}
+			return c.AbaixoMinimo(ctx, string(a.Local), str(a.Codemp), padrao(a.Limite, 100))
+		},
+	},
+	{
+		Nome: "consultar_cadastro",
+		Descricao: "Procura em cadastros auxiliares do Sankhya por código ou parte da descrição: centro_resultado, " +
+			"natureza, empresa, grupo_produto, tipo_operacao (TOPs, com o tipo de movimento) e unidade. Útil para " +
+			"achar o centro de resultado de uma solicitação, o grupo de um produto novo ou conferir uma TOP.",
+		Schema: obj(map[string]any{
+			"tipo":   map[string]any{"type": "string", "enum": sankhya.TiposCadastro()},
+			"termo":  map[string]any{"type": "string", "description": "Código ou parte da descrição (vazio lista)."},
+			"limite": map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "description": "Padrão 30."},
+		}, "tipo"),
+		Executar: func(ctx context.Context, c *sankhya.Cliente, raw json.RawMessage) (any, error) {
+			var a struct {
+				Tipo   string    `json:"tipo"`
+				Termo  textoFlex `json:"termo"`
+				Limite int       `json:"limite"`
+			}
+			if err := decodificar(raw, &a, "tipo"); err != nil {
+				return nil, err
+			}
+			return c.ConsultarCadastro(ctx, a.Tipo, string(a.Termo), padrao(a.Limite, 30))
 		},
 	},
 	listar("listar_solicitacoes_compra", "solicitacao", "Lista as solicitações de compra do Sankhya (TOPs de solicitação configuradas), mais recentes primeiro."),

@@ -111,6 +111,11 @@ Autenticação: token de usuário do PocketBase **ou** `Authorization: Bearer sk
 
 Funções de consulta: `buscar_produtos`, `obter_produto`, `buscar_parceiros`, `consultar_estoque`,
 `listar_locais_estoque`, `estoque_do_local` (o que tem com saldo num local, pelo código ou parte do nome),
+`ficha_produto` (cadastro, estoque, compras, consumo e a receber numa chamada), `historico_compras`
+(último preço, preço médio e fornecedores, notas TIPMOV C confirmadas), `consumo_produto` (saídas por
+requisição, TIPMOV Q, mês a mês, média e cobertura do estoque), `itens_a_receber` (saldo dos pedidos
+pendentes), `estoque_abaixo_minimo` (ESTMIN/ESTMAX da TGFEST, com sugestão de compra descontando o já
+pedido), `consultar_cadastro` (centro de resultado, natureza, empresa, grupo, TOP e unidade),
 `listar_solicitacoes_compra`, `listar_pedidos_compra`, `listar_requisicoes`, `consultar_nota`
 (cabeçalho e itens) e, com `SANKHYA_PERMITIR_SQL=1`, `consultar_sql` (só SELECT).
 

@@ -500,7 +500,7 @@ func TestComprasEstoqueRequisicaoCadastro(t *testing.T) {
 		t.Fatalf("requisição: %v", r)
 	}
 	reqs := res(exec(leitor, "listar_requisicoes", map[string]any{}, 200))["notas"].([]any)
-	if len(reqs) != 2 || reqs[0].(map[string]any)["NUNOTA"] != r["nunota"] {
+	if len(reqs) != 5 || reqs[0].(map[string]any)["NUNOTA"] != r["nunota"] {
 		t.Fatalf("requisições: %v", reqs)
 	}
 	nr := res(exec(leitor, "consultar_nota", map[string]any{"nunota": r["nunota"]}, 200))

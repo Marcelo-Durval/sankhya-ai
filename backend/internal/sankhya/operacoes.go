@@ -470,25 +470,9 @@ func (c *Cliente) EstoqueDoLocal(ctx context.Context, f FiltroEstoqueLocal) (map
 		return nil, erro("Informe o local (código ou parte do nome).")
 	}
 	f.Limite = min(max(f.Limite, 1), 300)
-	codlocal, nomeLocal := f.Local, ""
-	if !soDigitos.MatchString(f.Local) {
-		l, err := c.ListarLocais(ctx, f.Local)
-		if err != nil {
-			return nil, err
-		}
-		achados := l["locais"].([]map[string]any)
-		switch len(achados) {
-		case 0:
-			return map[string]any{"erro": "Nenhum local de estoque com \"" + f.Local + "\" no nome. Tente uma parte menor (ex.: MANUT) ou liste os locais com listar_locais_estoque."}, nil
-		case 1:
-			codlocal, nomeLocal = fmt.Sprint(achados[0]["codlocal"]), fmt.Sprint(achados[0]["descricao"])
-		default:
-			return map[string]any{"ambiguo": true, "mensagem": "Mais de um local combina; escolha o codlocal e chame de novo.", "locais": achados}, nil
-		}
-	} else if l, err := c.ListarLocais(ctx, codlocal); err == nil {
-		if a := l["locais"].([]map[string]any); len(a) > 0 {
-			nomeLocal = fmt.Sprint(a[0]["descricao"])
-		}
+	codlocal, nomeLocal, alt, err := c.resolverLocal(ctx, f.Local)
+	if err != nil || alt != nil {
+		return alt, err
 	}
 
 	expr := "this.CODLOCAL = ? AND this.TIPO = 'P' AND this.ESTOQUE > 0"
@@ -566,4 +550,31 @@ func (c *Cliente) EstoqueDoLocal(ctx context.Context, f FiltroEstoqueLocal) (map
 		out["aviso"] = "O local tem muitos registros; a lista pode estar incompleta. Filtre com termo ou codemp."
 	}
 	return out, nil
+}
+
+// resolverLocal acha o CODLOCAL pelo código ou por parte do nome. Se não achar ou houver mais de um,
+// devolve em alt a resposta para o modelo (opções ou orientação).
+func (c *Cliente) resolverLocal(ctx context.Context, local string) (codlocal, nome string, alt map[string]any, err error) {
+	local = strings.TrimSpace(local)
+	if local == "" {
+		return "", "", nil, erro("Informe o local (código ou parte do nome).")
+	}
+	l, err := c.ListarLocais(ctx, local)
+	if err != nil {
+		return "", "", nil, err
+	}
+	achados := l["locais"].([]map[string]any)
+	if soDigitos.MatchString(local) {
+		if len(achados) > 0 {
+			nome = fmt.Sprint(achados[0]["descricao"])
+		}
+		return local, nome, nil, nil
+	}
+	switch len(achados) {
+	case 0:
+		return "", "", map[string]any{"erro": "Nenhum local de estoque com \"" + local + "\" no nome. Tente uma parte menor (ex.: MANUT) ou liste os locais com listar_locais_estoque."}, nil
+	case 1:
+		return fmt.Sprint(achados[0]["codlocal"]), fmt.Sprint(achados[0]["descricao"]), nil, nil
+	}
+	return "", "", map[string]any{"ambiguo": true, "mensagem": "Mais de um local combina; escolha o codlocal e chame de novo.", "locais": achados}, nil
 }

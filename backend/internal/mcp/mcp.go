@@ -19,6 +19,8 @@ const instrucoes = `Ferramenta de integração com o ERP Sankhya.
 - Para achar códigos de produto de um orçamento: use buscar_produtos item a item (tente variações de termo se nada vier) e confirme com obter_produto quando preciso. Nunca invente CODPROD.
 - Fluxo de um material: buscar_produtos (tente variações) → consultar_estoque → se faltar, veja se já há pedido (listar_pedidos_compra com codprod) ou solicitação (listar_solicitacoes_compra) → só então crie a solicitação (criar_solicitacao_compra) ou, havendo saldo, a requisição ao almoxarifado (requisitar_material).
 - "O que tem no estoque da manutenção/almoxarifado X?": estoque_do_local com parte do nome do local (ex.: MANUT); listar_locais_estoque mostra os locais.
+- Análises: ficha_produto (tudo de um item numa chamada), historico_compras (último preço e fornecedores), consumo_produto (média mensal e cobertura do estoque, para dimensionar a compra), itens_a_receber (pedidos pendentes, para cobrar fornecedor), estoque_abaixo_minimo (o que repor num local) e consultar_cadastro (centro de resultado, natureza, empresa, grupo, TOP, unidade).
+- Ao sugerir uma compra, considere o consumo médio, o estoque disponível e o que já está a receber; diga de onde vieram os números.
 - cadastrar_produto só depois de procurar bem sem achar e com a confirmação do usuário.
 - criar_solicitacao_compra e requisitar_material criam notas PENDENTES; a liberação/confirmação é sempre manual no Sankhya. Antes de gravar, mostre ao usuário os itens e códigos, a menos que ele já tenha pedido para gravar direto.
 - Se as ferramentas de gravação não aparecerem, a aplicação está em modo SOMENTE LEITURA (o administrador libera em Configurações).`

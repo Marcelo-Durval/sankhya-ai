@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Gateway Sankhya SIMULADO: um http.RoundTripper que responde como a API real (mesmos formatos),
@@ -58,6 +59,7 @@ var topsSim = []map[string]string{
 	{"CODTIPOPER": "500", "DESCROPER": "SOLICITACAO DE COMPRA", "TIPMOV": "J", "DHALTER": "10/03/2024 09:30:00", "ATIVO": "S"},
 	{"CODTIPOPER": "501", "DESCROPER": "PEDIDO DE COMPRA", "TIPMOV": "O", "DHALTER": "10/03/2024 09:30:00", "ATIVO": "S"},
 	{"CODTIPOPER": "502", "DESCROPER": "REQUISICAO DE MATERIAL AO ALMOXARIFADO", "TIPMOV": "Q", "DHALTER": "10/03/2024 09:30:00", "ATIVO": "S"},
+	{"CODTIPOPER": "600", "DESCROPER": "COMPRA DE MATERIAIS", "TIPMOV": "C", "DHALTER": "10/03/2024 09:30:00", "ATIVO": "S"},
 	{"CODTIPOPER": "1", "DESCROPER": "OPERACAO DE TESTE", "TIPMOV": "J", "DHALTER": "01/01/2024 00:00:00", "ATIVO": "S"},
 }
 
@@ -69,14 +71,37 @@ var locaisSim = []map[string]string{
 // estoque inicial (TGFEST): CODPROD → local → [estoque, reservado]
 var estoqueSim = []map[string]string{
 	{"CODEMP": "1", "CODPROD": "1001", "CODLOCAL": "101", "CONTROLE": " ", "ESTOQUE": "350", "RESERVADO": "20", "TIPO": "P"},
-	{"CODEMP": "1", "CODPROD": "1001", "CODLOCAL": "102", "CONTROLE": " ", "ESTOQUE": "40", "RESERVADO": "0", "TIPO": "P"},
+	{"CODEMP": "1", "CODPROD": "1001", "CODLOCAL": "102", "CONTROLE": " ", "ESTOQUE": "40", "RESERVADO": "0", "TIPO": "P", "ESTMIN": "50", "ESTMAX": "200"},
 	{"CODEMP": "1", "CODPROD": "1003", "CODLOCAL": "101", "CONTROLE": " ", "ESTOQUE": "500", "RESERVADO": "0", "TIPO": "P"},
 	{"CODEMP": "1", "CODPROD": "1004", "CODLOCAL": "101", "CONTROLE": " ", "ESTOQUE": "12", "RESERVADO": "12", "TIPO": "P"},
 	{"CODEMP": "1", "CODPROD": "2001", "CODLOCAL": "101", "CONTROLE": " ", "ESTOQUE": "3", "RESERVADO": "1", "TIPO": "P"},
-	{"CODEMP": "1", "CODPROD": "2003", "CODLOCAL": "102", "CONTROLE": " ", "ESTOQUE": "18", "RESERVADO": "0", "TIPO": "P"},
+	{"CODEMP": "1", "CODPROD": "2003", "CODLOCAL": "102", "CONTROLE": " ", "ESTOQUE": "18", "RESERVADO": "0", "TIPO": "P", "ESTMIN": "10", "ESTMAX": "40"},
 	{"CODEMP": "1", "CODPROD": "3001", "CODLOCAL": "101", "CONTROLE": " ", "ESTOQUE": "25", "RESERVADO": "5", "TIPO": "P"},
 	{"CODEMP": "1", "CODPROD": "3003", "CODLOCAL": "101", "CONTROLE": " ", "ESTOQUE": "60", "RESERVADO": "0", "TIPO": "P"},
 	{"CODEMP": "1", "CODPROD": "3002", "CODLOCAL": "101", "CONTROLE": " ", "ESTOQUE": "4", "RESERVADO": "0", "TIPO": "T"},
+}
+
+// cadastros auxiliares do simulador (consultar_cadastro)
+var cadastrosSim = map[string][]map[string]string{
+	"CentroResultado": {{"CODCENCUS": "10100", "DESCRCENCUS": "MANUTENCAO INDUSTRIAL"}, {"CODCENCUS": "20100", "DESCRCENCUS": "ADMINISTRATIVO"}},
+	"Natureza":        {{"CODNAT": "2010100", "DESCRNAT": "MATERIAL DE MANUTENCAO"}, {"CODNAT": "2020100", "DESCRNAT": "MATERIAL DE ESCRITORIO"}},
+	"Empresa":         {{"CODEMP": "1", "NOMEFANTASIA": "EMPRESA SIMULADA"}},
+	"GrupoProduto":    {{"CODGRUPOPROD": "10000", "DESCRGRUPOPROD": "MATERIAIS ELETRICOS"}, {"CODGRUPOPROD": "20000", "DESCRGRUPOPROD": "FIXACAO"}},
+	"Volume":          {{"CODVOL": "UN", "DESCRVOL": "UNIDADE"}, {"CODVOL": "CX", "DESCRVOL": "CAIXA"}, {"CODVOL": "PC", "DESCRVOL": "PECA"}},
+}
+
+// tipmovSim: TIPMOV da versão vigente da TOP.
+func tipmovSim(top string) string {
+	var t string
+	var dh time.Time
+	for _, r := range topsSim {
+		if r["CODTIPOPER"] == top {
+			if d := paraData(r["DHALTER"]); t == "" || d.After(dh) {
+				t, dh = r["TIPMOV"], d
+			}
+		}
+	}
+	return t
 }
 
 // Simulado implementa http.RoundTripper.
@@ -108,6 +133,31 @@ func NovoSimulado() *Simulado {
 		{"40004", "500", "", "25/11/2026", "S", [][3]string{{"2004", "6", "0"}}},
 		{"40005", "502", "", "01/12/2026", "S", [][3]string{{"3003", "5", "0"}, {"3004", "2", "0"}}},
 	}
+	// compras confirmadas (TOP 600, TIPMOV C) e requisições atendidas (TOP 502) com datas relativas a hoje
+	dias := func(n int) string { return time.Now().AddDate(0, 0, -n).Format("02/01/2006") }
+	for _, e := range []struct {
+		nunota, top, parc, dt string
+		itens                 [][3]string // codprod, qtd, preço
+	}{
+		{"39001", "600", "10", dias(200), [][3]string{{"1001", "400", "0.42"}}},
+		{"39002", "600", "20", dias(90), [][3]string{{"1001", "300", "0.39"}, {"2003", "20", "18.90"}}},
+		{"39003", "600", "10", dias(20), [][3]string{{"1001", "500", "0.45"}}},
+		{"39101", "502", "", dias(75), [][3]string{{"1001", "60", "0"}}},
+		{"39102", "502", "", dias(45), [][3]string{{"1001", "90", "0"}, {"2003", "4", "0"}}},
+		{"39103", "502", "", dias(10), [][3]string{{"1001", "30", "0"}}},
+	} {
+		var total float64
+		for i, it := range e.itens {
+			q, _ := strconv.ParseFloat(it[1], 64)
+			pr, _ := strconv.ParseFloat(it[2], 64)
+			total += q * pr
+			s.itens = append(s.itens, map[string]string{"NUNOTA": e.nunota, "SEQUENCIA": strconv.Itoa(i + 1), "CODPROD": it[0],
+				"QTDNEG": it[1], "QTDENTREGUE": it[1], "CODVOL": s.produto(it[0])["CODVOL"], "VLRUNIT": it[2],
+				"VLRTOT": strconv.FormatFloat(q*pr, 'f', 2, 64), "PENDENTE": "N", "CODLOCALORIG": "102"})
+		}
+		s.notas[e.nunota] = map[string]string{"NUNOTA": e.nunota, "NUMNOTA": "0", "CODTIPOPER": e.top, "TIPMOV": tipmovSim(e.top), "CODEMP": "1",
+			"CODPARC": e.parc, "DTNEG": e.dt, "STATUSNOTA": "L", "PENDENTE": "N", "VLRNOTA": strconv.FormatFloat(total, 'f', 2, 64)}
+	}
 	for _, e := range exemplos {
 		var total float64
 		for i, it := range e.itens {
@@ -118,7 +168,7 @@ func NovoSimulado() *Simulado {
 				"QTDNEG": it[1], "QTDENTREGUE": it[2], "CODVOL": s.produto(it[0])["CODVOL"], "VLRUNIT": "2.5",
 				"VLRTOT": strconv.FormatFloat(qtd*vlr, 'f', 2, 64), "PENDENTE": map[bool]string{true: "S", false: "N"}[it[1] != it[2]], "CODLOCALORIG": "101"})
 		}
-		s.notas[e.nunota] = map[string]string{"NUNOTA": e.nunota, "NUMNOTA": "0", "CODTIPOPER": e.top, "CODEMP": "1", "CODPARC": e.parc,
+		s.notas[e.nunota] = map[string]string{"NUNOTA": e.nunota, "NUMNOTA": "0", "CODTIPOPER": e.top, "TIPMOV": tipmovSim(e.top), "CODEMP": "1", "CODPARC": e.parc,
 			"DTNEG": e.dt, "STATUSNOTA": "L", "PENDENTE": e.pend, "VLRNOTA": strconv.FormatFloat(total, 'f', 2, 64)}
 	}
 	return s
@@ -243,6 +293,10 @@ func (s *Simulado) RoundTrip(req *http.Request) (*http.Response, error) {
 		case "LocalFinanceiro":
 			base = locaisSim
 		default:
+			if b, ok := cadastrosSim[rb.DataSet.RootEntity]; ok {
+				base = b
+				break
+			}
 			return falha(fmt.Sprintf("Entidade %s não existe no simulador.", rb.DataSet.RootEntity)), nil
 		}
 		cond, err := compilarSim(rb.DataSet.Criteria.Expression["$"], rb.DataSet.Criteria.Parameter)
@@ -297,7 +351,7 @@ func (s *Simulado) RoundTrip(req *http.Request) (*http.Response, error) {
 				"QTDNEG": str(it, "QTDNEG"), "QTDENTREGUE": "0", "CODVOL": str(it, "CODVOL"), "VLRUNIT": strconv.FormatFloat(vlr, 'f', 2, 64),
 				"VLRTOT": strconv.FormatFloat(qtd*vlr, 'f', 2, 64), "PENDENTE": "S", "CODLOCALORIG": str(it, "CODLOCALORIG")})
 		}
-		s.notas[nunota] = map[string]string{"NUNOTA": nunota, "NUMNOTA": "0", "CODTIPOPER": str(cab, "CODTIPOPER"), "CODEMP": str(cab, "CODEMP"),
+		s.notas[nunota] = map[string]string{"NUNOTA": nunota, "NUMNOTA": "0", "CODTIPOPER": str(cab, "CODTIPOPER"), "TIPMOV": str(cab, "TIPMOV"), "CODEMP": str(cab, "CODEMP"),
 			"CODPARC": str(cab, "CODPARC"), "DTNEG": str(cab, "DTNEG"), "STATUSNOTA": "A", "PENDENTE": "S",
 			"VLRNOTA": strconv.FormatFloat(total, 'f', 2, 64), "CODCENCUS": str(cab, "CODCENCUS"), "OBSERVACAO": str(cab, "OBSERVACAO")}
 		return ok(map[string]any{"pk": map[string]any{"NUNOTA": map[string]string{"$": nunota}}}), nil
